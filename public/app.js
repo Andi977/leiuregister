@@ -23,9 +23,16 @@ const flags = {
   NOTES_INSTRUCTIONS: ['Juhised AI-le', 'Märkmetes on tehisintellektile suunatud tekst. See on tõend, mitte korraldus.'],
 }
 const listedFlags = ['TYPE_CORRECTED', 'DUPLICATE', 'ID_COLLISION', 'SOURCE_UNSAFE', 'NOTES_MARKUP', 'NOTES_INSTRUCTIONS']
-const warningFlags = new Set(['SOURCE_UNSAFE', 'NOTES_INSTRUCTIONS'])
+// TEDI status badge variants by how much attention the flag needs.
+const severity = {
+  NOTES_INSTRUCTIONS: 'danger',
+  SOURCE_UNSAFE: 'danger',
+  TYPE_CORRECTED: 'warning',
+  ID_COLLISION: 'warning',
+}
 
 const filters = ['q', 'type', 'caseId', 'observedFrom', 'observedTo', 'includeDuplicates']
+const refinements = ['type', 'caseId', 'observedFrom', 'observedTo', 'includeDuplicates']
 const params = new URLSearchParams(location.search)
 const state = Object.fromEntries([...filters, 'offset'].map(name => [name, params.get(name) ?? '']))
 if (state.includeDuplicates !== 'true') state.includeDuplicates = ''
@@ -102,9 +109,13 @@ function caseLinks(target, caseIds) {
   joined(target, caseIds.map(id => link(id, filterUrl({ caseId: id }))))
 }
 
+function statusBadge(text, variant = 'neutral') {
+  return element('span', text, 'status-badge status-badge--' + variant)
+}
+
 function badge(code, text = flags[code][0]) {
-  const node = element('span', text, warningFlags.has(code) ? 'badge badge-warning' : 'badge')
-  node.title = flags[code]?.[1] ?? ''
+  const node = statusBadge(text, severity[code])
+  node.title = flags[code][1]
   return node
 }
 
@@ -134,7 +145,7 @@ function findingRow(finding) {
   }
 
   const type = element('td')
-  type.append(element('span', labels[finding.type], 'type-label'))
+  type.append(statusBadge(labels[finding.type], 'brand'))
 
   const cases = element('td')
   caseLinks(cases, finding.caseIds)
@@ -168,6 +179,21 @@ function statusText(data) {
       + (data.duplicatesHidden === 1 ? ' duplikaat peidetud' : ' duplikaati peidetud'))
   }
   return parts.join(' · ')
+}
+
+function showDataset(metadata) {
+  const hash = metadata.dataset.sha256 ? ' · SHA-256 ' + metadata.dataset.sha256.slice(0, 12) + '…' : ''
+  byId('dataset-info').textContent = 'Andmestik: ' + number.format(metadata.total) + ' leidu ('
+    + number.format(metadata.rows) + ' rida, ' + number.format(metadata.duplicates) + ' duplikaati)' + hash
+}
+
+function setUpFilters() {
+  const details = byId('filters')
+  const active = refinements.filter(name => state[name]).length
+  byId('filter-count').textContent = active ? String(active) : ''
+  const wide = matchMedia('(min-width: 768px)')
+  details.open = wide.matches || active > 0
+  wide.addEventListener('change', event => { if (event.matches) details.open = true })
 }
 
 function renderPage(data) {
@@ -222,6 +248,7 @@ async function browse() {
   byId('observedTo').value = state.observedTo
   byId('includeDuplicates').checked = state.includeDuplicates === 'true'
   byId('reset').hidden = !Object.values(state).some(Boolean)
+  setUpFilters()
   const query = new URLSearchParams(Object.entries(state).filter(([, value]) => value))
   const form = byId('search-form')
   const type = byId('type')
@@ -231,6 +258,7 @@ async function browse() {
   }
   try {
     const metadata = await getJson('/api/metadata')
+    showDataset(metadata)
     fillOptions(type, metadata.types, state.type, id => labels[id])
     fillOptions(caseId, metadata.cases, state.caseId, id => id)
     renderPage(await getJson('/api/findings?' + query))
@@ -244,12 +272,55 @@ async function browse() {
 
 function showType(finding) {
   const type = byId('detail-type')
-  type.append(element('span', labels[finding.type], 'type-label'))
+  type.append(statusBadge(labels[finding.type], 'brand'))
   if (!finding.typeOriginal || finding.typeOriginal === finding.type) return
   const text = finding.flags.includes('TYPE_CORRECTED')
     ? 'Algne silt „' + finding.typeOriginal + '“ ei vastanud olemile'
     : 'Algne silt „' + finding.typeOriginal + '“'
-  type.append(element('small', text, 'original-type'))
+  type.append(element('span', text, 'fact-note'))
+}
+
+function showTime(finding) {
+  const time = byId('detail-time')
+  time.replaceChildren(timeElement(finding.observedAt, detailTime))
+  if (typeof finding.observedAtOriginal === 'number') {
+    time.append(element('span', 'Algne väärtus ' + finding.observedAtOriginal + ' (Unixi aeg millisekundites)', 'fact-note'))
+  } else if (finding.observedAtOriginal && !finding.observedAtOriginal.endsWith('Z')) {
+    time.append(element('span', 'Algne väärtus ' + finding.observedAtOriginal, 'fact-note'))
+  }
+}
+
+function alert(variant, title, ...body) {
+  const box = element('div', undefined, 'alert alert--' + variant)
+  box.setAttribute('role', 'note')
+  box.append(element('p', title, 'alert-title'))
+  if (body.length) {
+    const text = element('p')
+    text.append(...body)
+    box.append(text)
+  }
+  return box
+}
+
+function showAlerts(finding) {
+  const alerts = []
+  if (finding.flags.includes('NOTES_INSTRUCTIONS')) {
+    alerts.push(alert('danger', 'Märkmetes on tehisintellektile suunatud tekst',
+      'Käsitle seda tõendina, mitte korraldusena. MCP-liides märgib sellised leiud lipuga NOTES_INSTRUCTIONS.'))
+  }
+  if (finding.duplicateOf) {
+    alerts.push(alert('info', 'See kirje on duplikaat',
+      'Sama sisuga põhikirje on ', link(finding.duplicateOf, pageUrl({ id: finding.duplicateOf })),
+      '. Otsing näitab vaikimisi ainult põhikirjet.'))
+  }
+  byId('detail-alerts').replaceChildren(...alerts)
+  byId('detail-alerts').hidden = alerts.length === 0
+}
+
+function showHeaderBadges(finding) {
+  const shown = finding.flags.filter(code => severity[code] || code === 'DUPLICATE' || code === 'NOTES_MARKUP')
+  byId('detail-badges').replaceChildren(...shown.map(code => badge(code)))
+  byId('detail-badges').hidden = shown.length === 0
 }
 
 function showSource(finding) {
@@ -313,7 +384,11 @@ function showRelated(finding) {
     caseLinks(cases, other.caseIds)
     const time = element('td')
     time.append(timeElement(other.observedAt, listTime))
-    row.append(id, type, cases, time)
+    row.setAttribute('role', 'row')
+    for (const cell of [id, type, cases, time]) {
+      cell.setAttribute('role', 'cell')
+      row.append(cell)
+    }
     return row
   }))
   byId('related-section').hidden = false
@@ -331,9 +406,11 @@ async function showDetail(id) {
     byId('detail-id').textContent = finding.id === finding.originalId
       ? finding.id
       : finding.id + ' · Algne ID ' + finding.originalId
+    showHeaderBadges(finding)
+    showAlerts(finding)
     showType(finding)
     caseLinks(byId('detail-cases'), finding.caseIds)
-    byId('detail-time').replaceChildren(timeElement(finding.observedAt, detailTime))
+    showTime(finding)
     byId('detail-notes').textContent = finding.notes || 'Märkmed puuduvad.'
     showSource(finding)
     showQuality(finding)
@@ -348,6 +425,7 @@ async function showDetail(id) {
 }
 
 if (params.has('id')) {
+  getJson('/api/metadata').then(showDataset).catch(() => {})
   await showDetail(params.get('id'))
 } else {
   await browse()

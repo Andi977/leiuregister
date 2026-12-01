@@ -4,135 +4,169 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Leiuregister</title>
+  <link rel="stylesheet" href="/vendor/tedi.css">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="masthead">
-    <div class="shell">
-      <a class="brand" href="/">Leiuregister</a>
+  <a class="skip-link" href="#main">Liigu põhisisu juurde</a>
+
+  <header class="app-header">
+    <div class="container app-header-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">L</span>
+        <span class="brand-text">
+          <span class="brand-name">Leiuregister</span>
+          <span class="brand-tagline">Uurimisleidude otsing</span>
+        </span>
+      </a>
+      <span class="status-badge status-badge--neutral" title="Andmestik on väljamõeldud harjutusandmestik.">
+        Harjutusandmed
+      </span>
     </div>
   </header>
 
-  <main class="shell workspace">
+  <main id="main" class="container page" tabindex="-1">
     <section id="browse" aria-labelledby="browse-title">
-      <h1 id="browse-title">Uurimisleiud</h1>
-      <form id="search-form" class="search-form" action="/" method="get" role="search">
-        <div class="field field-query">
-          <label for="q">Otsi olemist, märkmetest või ID järgi</label>
-          <input id="q" name="q" type="search" maxlength="240" autocomplete="off"
-            placeholder="Nt Öökull, phishing, õngitsus, 192.0.2 või F-10401"
-            aria-describedby="query-help">
-          <p id="query-help" class="field-help">
-            Otsing leiab eesti- ja ingliskeelsed vasted ning sõnavormid. Täpse fraasi jaoks kasuta jutumärke.
+      <h1 id="browse-title" class="page-title">Uurimisleiud</h1>
+
+      <form id="search-form" class="card search-card" action="/" method="get" role="search">
+        <div class="search-row">
+          <label class="form-label" for="q">Otsi olemist, märkmetest või ID järgi</label>
+          <div class="search-input">
+            <input id="q" class="form-input" name="q" type="search" maxlength="240" autocomplete="off"
+              placeholder="Nt Öökull, phishing, õngitsus, 192.0.2 või F-10401" aria-describedby="query-help">
+            <button class="button button--primary" type="submit">Otsi</button>
+          </div>
+          <p id="query-help" class="form-help">
+            Leiab eesti- ja ingliskeelsed vasted ning sõnavormid. Täpse fraasi jaoks kasuta jutumärke.
           </p>
         </div>
-        <div class="field">
-          <label for="type">Tüüp</label>
-          <select id="type" name="type">
-            <option value="">Kõik tüübid</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="caseId">Juhtum</label>
-          <select id="caseId" name="caseId">
-            <option value="">Kõik juhtumid</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="observedFrom">Vaadeldud alates</label>
-          <input id="observedFrom" name="observedFrom" type="date">
-        </div>
-        <div class="field">
-          <label for="observedTo">Vaadeldud kuni</label>
-          <input id="observedTo" name="observedTo" type="date">
-        </div>
-        <div class="field field-check">
-          <input id="includeDuplicates" name="includeDuplicates" type="checkbox" value="true">
-          <label for="includeDuplicates">Näita duplikaate</label>
-        </div>
-        <button type="submit">Otsi</button>
+
+        <details id="filters" class="filters">
+          <summary class="filters-toggle">Filtrid<span id="filter-count" class="filters-count"></span></summary>
+          <div class="filter-grid">
+            <div class="form-field">
+              <label class="form-label" for="type">Tüüp</label>
+              <select id="type" class="form-input" name="type">
+                <option value="">Kõik tüübid</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="caseId">Juhtum</label>
+              <select id="caseId" class="form-input" name="caseId">
+                <option value="">Kõik juhtumid</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="observedFrom">Vaadeldud alates</label>
+              <input id="observedFrom" class="form-input" name="observedFrom" type="date">
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="observedTo">Vaadeldud kuni</label>
+              <input id="observedTo" class="form-input" name="observedTo" type="date">
+            </div>
+            <div class="form-check">
+              <input id="includeDuplicates" name="includeDuplicates" type="checkbox" value="true">
+              <label for="includeDuplicates">Näita duplikaate</label>
+            </div>
+          </div>
+        </details>
       </form>
 
       <div class="results-bar">
         <p id="results-status" role="status">Laadin leide…</p>
-        <a id="reset" href="/" hidden>Tühjenda otsing ja filtrid</a>
+        <a id="reset" class="button button--secondary button--small" href="/" hidden>Tühjenda otsing ja filtrid</a>
       </div>
 
-      <table id="results-table" role="table" aria-label="Otsingutulemused" hidden>
+      <table id="results-table" class="data-table results-table" role="table" aria-label="Otsingutulemused" hidden>
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader">Olem ja märkmed</th>
             <th scope="col" role="columnheader">Tüüp</th>
             <th scope="col" role="columnheader">Juhtum</th>
-            <th scope="col" role="columnheader">Vaatlusaeg (Eesti aeg)</th>
+            <th scope="col" role="columnheader">Vaatlusaeg</th>
           </tr>
         </thead>
         <tbody id="results" role="rowgroup"></tbody>
       </table>
+
       <nav id="pagination" class="pagination" aria-label="Otsingutulemuste lehed" hidden>
-        <a id="previous" hidden>← Eelmine</a>
-        <p id="page-number"></p>
-        <a id="next" hidden>Järgmine →</a>
+        <a id="previous" class="button button--secondary" rel="prev" hidden>← Eelmine</a>
+        <p id="page-number" class="page-number"></p>
+        <a id="next" class="button button--secondary" rel="next" hidden>Järgmine →</a>
       </nav>
     </section>
 
     <section id="detail-view" aria-labelledby="detail-title" hidden>
-      <a id="back" class="back" href="/">← Tagasi leidude juurde</a>
+      <a id="back" class="back-link" href="/">← Tagasi leidude juurde</a>
       <p id="detail-status" role="status">Laadin leidu…</p>
-      <article id="detail" class="detail" hidden>
-        <p id="detail-id" class="record-id"></p>
-        <h1 id="detail-title"></h1>
+
+      <article id="detail" class="card detail" hidden>
+        <header class="detail-header">
+          <p id="detail-id" class="record-id"></p>
+          <h1 id="detail-title" class="detail-title"></h1>
+          <div id="detail-badges" class="badges"></div>
+        </header>
+
+        <div id="detail-alerts"></div>
 
         <dl class="facts">
-          <div>
+          <div class="fact">
             <dt>Tüüp</dt>
             <dd id="detail-type"></dd>
           </div>
-          <div>
+          <div class="fact">
             <dt>Juhtumid</dt>
             <dd id="detail-cases"></dd>
           </div>
-          <div>
+          <div class="fact">
             <dt>Vaatlusaeg (Eesti aeg)</dt>
             <dd id="detail-time"></dd>
           </div>
         </dl>
 
-        <div class="detail-section">
-          <h2>Märkmed</h2>
+        <section class="detail-section" aria-labelledby="notes-title">
+          <h2 id="notes-title">Märkmed</h2>
           <p id="detail-notes" class="note-text"></p>
-        </div>
+        </section>
 
-        <div class="detail-section">
-          <h2>Allikas</h2>
-          <p id="detail-source"></p>
-          <p id="source-original" class="muted" hidden></p>
-        </div>
+        <section class="detail-section" aria-labelledby="source-title">
+          <h2 id="source-title">Allikas</h2>
+          <p id="detail-source" class="source"></p>
+          <p id="source-original" class="muted small" hidden></p>
+        </section>
 
-        <div id="quality-section" class="detail-section" hidden>
-          <h2>Andmete kvaliteet</h2>
+        <section id="quality-section" class="detail-section" aria-labelledby="quality-title" hidden>
+          <h2 id="quality-title">Andmete kvaliteet</h2>
           <ul id="quality" class="quality-list"></ul>
-        </div>
+        </section>
 
-        <div id="related-section" class="detail-section" hidden>
+        <section id="related-section" class="detail-section" aria-labelledby="related-title" hidden>
           <h2 id="related-title">Sama olem teistes leidudes</h2>
-          <table class="related" aria-labelledby="related-title">
-            <thead>
-              <tr>
-                <th scope="col">Leid</th>
-                <th scope="col">Tüüp</th>
-                <th scope="col">Juhtum</th>
-                <th scope="col">Vaatlusaeg</th>
+          <table class="data-table related-table" role="table" aria-labelledby="related-title">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Leid</th>
+                <th scope="col" role="columnheader">Tüüp</th>
+                <th scope="col" role="columnheader">Juhtum</th>
+                <th scope="col" role="columnheader">Vaatlusaeg</th>
               </tr>
             </thead>
-            <tbody id="related"></tbody>
+            <tbody id="related" role="rowgroup"></tbody>
           </table>
-        </div>
+        </section>
       </article>
     </section>
 
     <noscript><p>Leidude otsimiseks ja avamiseks lülita brauseris JavaScript sisse.</p></noscript>
   </main>
+
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <p id="dataset-info">Andmestik: väljamõeldud harjutusleiud (findings.json).</p>
+      <p>Kujundus põhineb <a href="https://github.com/TEDI-Design-System/core" rel="noopener noreferrer">TEDI disainisüsteemil</a>.</p>
+    </div>
+  </footer>
 </body>
 </html>

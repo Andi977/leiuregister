@@ -1,15 +1,22 @@
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { hostHeaderValidation, originValidation } from '@modelcontextprotocol/node'
 import { findingInput, searchInput } from './contracts.js'
 import { createFindingsMcp } from './mcp.js'
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+const publicDir = new URL('../public/', import.meta.url)
+// TEDI, the Estonian national design system, provides the design tokens and fonts.
+const tediDir = dirname(createRequire(import.meta.url).resolve('@tedi-design-system/core/package.json'))
 const assets = new Map([
-  ['/', ['index.html', 'text/html']],
-  ['/app.js', ['app.js', 'text/javascript']],
-  ['/styles.css', ['styles.css', 'text/css']],
+  ['/', [new URL('index.html', publicDir), 'text/html; charset=utf-8']],
+  ['/app.js', [new URL('app.js', publicDir), 'text/javascript; charset=utf-8']],
+  ['/styles.css', [new URL('styles.css', publicDir), 'text/css; charset=utf-8']],
+  ['/vendor/tedi.css', [join(tediDir, 'index-without-icons.css'), 'text/css; charset=utf-8']],
 ])
+const tediFont = /^\/vendor\/fonts\/(roboto-v30-(?:latin|latin-ext|cyrillic|cyrillic-ext)-[347]00(?:-italic)?\.woff2)$/u
 const searchParams = new Map([
   ['q', 'query'],
   ['type', 'type'],
@@ -90,7 +97,8 @@ export function createApp(store, { allowedHosts = [] } = {}) {
     response.setHeader('Referrer-Policy', 'no-referrer')
     response.setHeader('Content-Security-Policy', [
       "default-src 'none'", "script-src 'self'", "style-src 'self'", "connect-src 'self'",
-      "img-src 'self'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'",
+      "img-src 'self'", "font-src 'self'", "base-uri 'none'", "frame-ancestors 'none'",
+      "form-action 'self'",
     ].join('; '))
 
     try {
@@ -117,12 +125,13 @@ export function createApp(store, { allowedHosts = [] } = {}) {
       const detail = /^\/api\/findings\/([^/]+)$/u.exec(pathname)
       if (detail) return getFinding(response, detail[1], store)
 
-      const asset = assets.get(pathname)
+      const font = tediFont.exec(pathname)
+      const asset = font ? [join(tediDir, 'fonts', font[1]), 'font/woff2'] : assets.get(pathname)
       if (asset) {
         const [file, type] = asset
-        const data = await readFile(new URL('../public/' + file, import.meta.url))
-        response.writeHead(200, { 'Content-Type': type + '; charset=utf-8' })
-        response.end(data)
+        if (pathname.startsWith('/vendor/')) response.setHeader('Cache-Control', 'public, max-age=86400')
+        response.writeHead(200, { 'Content-Type': type })
+        response.end(await readFile(file))
         return
       }
       sendError(response, 404, 'NOT_FOUND', 'Lehte ei leitud.')

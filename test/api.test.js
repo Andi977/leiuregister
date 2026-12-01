@@ -140,3 +140,19 @@ test('MCP tools declare output schemas and return conforming results', async () 
     await client.close()
   }
 })
+
+test('serves the TEDI stylesheet and fonts from the same origin only', async () => {
+  const css = await fetch(base + '/vendor/tedi.css')
+  assert.equal(css.status, 200)
+  assert.match(css.headers.get('content-type'), /^text\/css/u)
+  assert.match(await css.text(), /--general-text-primary/u)
+  assert.match(css.headers.get('content-security-policy'), /font-src 'self'/u)
+
+  const font = await fetch(base + '/vendor/fonts/roboto-v30-latin-400.woff2')
+  assert.equal(font.status, 200)
+  assert.equal(font.headers.get('content-type'), 'font/woff2')
+  for (const path of ['/vendor/fonts/LICENSE-Apache-2.0.txt', '/vendor/fonts/..%2Fpackage.json',
+    '/vendor/fonts/material-symbols-sharp.woff2', '/vendor/index.css']) {
+    assert.equal((await fetch(base + path)).status, 404, path)
+  }
+})
