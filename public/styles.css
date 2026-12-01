@@ -1,7 +1,7 @@
 /*
  * Layout and components for Leiuregister. Colours, type, spacing and sizes
  * come from the TEDI design system tokens loaded in /vendor/tedi.css.
- * Breakpoints follow TEDI: md 768px, lg 992px.
+ * Breakpoints follow TEDI: sm 576px and md 768px.
  */
 
 :root {
@@ -526,7 +526,7 @@ mark {
   .filters > summary { display: none; }
 }
 
-@media (max-width: 419.98px) {
+@media (max-width: 575.98px) {
   .search-input { flex-direction: column; }
   .search-input .button { width: 100%; }
   .filter-grid { grid-template-columns: 1fr; }
