@@ -8,13 +8,13 @@ Vaja on Podmani ja andmete esmakordseks allalaadimiseks curl-i. macOS-is ja Wind
 
 ```sh
 ./scripts/fetch-data.sh
-podman build -t localhost/leiuregister:1.0 .
+podman build --format docker -t localhost/leiuregister:1.0 .
 podman run --rm --name leiuregister -p 127.0.0.1:8080:8080 localhost/leiuregister:1.0
 ```
 
 Ava veebiliides aadressil [127.0.0.1:8080](http://127.0.0.1:8080). MCP aadress on [127.0.0.1:8080/mcp](http://127.0.0.1:8080/mcp).
 
-Koostamisel paigaldatakse lukufaili järgi tootmissõltuvused ja kopeeritakse andmefail tõmmisesse. Konteineris töötab rakendus kasutajana `node` ja leiud laetakse kettalt. Rakenduse tööks pärast tõmmise koostamist piisab kohalikust ühendusest.
+Koostamisel paigaldatakse lukufaili järgi tootmissõltuvused ja kopeeritakse andmefail tõmmisesse. Konteineris töötab rakendus kasutajana `node` ja leiud laetakse kettalt. Tõmmise Docker-vorming säilitab Containerfile’is määratud tervisekontrolli. Rakendus teenindab päringuid kohaliku ühenduse kaudu.
 
 ### Kohalik arendus
 
@@ -31,9 +31,9 @@ Vaikimisi kuulab server aadressil `127.0.0.1:8080` ja loeb faili `data/findings.
 
 ## Arhitektuur ja otsing
 
-- `src/findings.js` normaliseerib faili käivitamisel. Leiud ja otsinguks ühtlustatud tekst asuvad mälus, detaili leidmiseks on ID-de `Map`. 1 032 kirje ja kirjutuskaitstud töövoo puhul on mälus läbivaatus lihtne, deterministlik ning ühe protsessiga käivitatav. Otsingu kulu kasvab andmemahu kasvades lineaarselt.
+- `src/findings.js` normaliseerib faili käivitamisel. Leiud ja otsinguks ühtlustatud tekst asuvad mälus, detaili leidmiseks on ID-de `Map`. 1 032 kirje ja kirjutuskaitstud töövoo puhul on mälus läbivaatus lihtne, deterministlik ning ühe protsessiga käivitatav. Iga päring läbib kirjed ja järjestab sobivad leiud mälus.
 - `src/http.js` serveerib JSON API-t ja `public/` kaustas olevat HTML-i, CSS-i ning JavaScripti. `src/mcp.js` kasutab ametliku MCP TypeScript SDK v2 serveri- ja Node.js-i pakette. Mõlemad liidesed kasutavad samu otsinguparameetreid ja leidude hoidlat.
-- Päringu kõik tühikutega eraldatud osad peavad esinema olemis või märkmetes. Näiteks `ookull` leiab `Öökull`, `ongitsus` leiab sõna `õngitsuskampaanias` ning `phishing kit` leiab ingliskeelseid märkmeid. Otsing eirab tähesuurust ja diakriitikuid ning säilitab IP-aadresside, domeenide, e-posti ja kasutajanimede kirjavahemärgid. Otsing kasutab tekstis sisalduvaid sõnu ja sõnaosi. Tõlget, sünonüüme ega keeleanalüüsi ei rakendata.
+- Päringu kõik tühikutega eraldatud osad peavad esinema olemis või märkmetes. Näiteks `ookull` leiab `Öökull`, `ongitsus` leiab sõna `õngitsuskampaanias` ning `phishing kit` leiab ingliskeelseid märkmeid. Otsing eirab tähesuurust ja diakriitikuid ning säilitab IP-aadresside, domeenide, e-posti ja kasutajanimede kirjavahemärgid. Otsing vastendab tekstis sisalduvaid sõnu ja sõnaosi.
 - Esmalt kuvatakse olemi täpsed vasted, siis kogu päringuga osaliselt kattuvad olemid, seejärel vähemalt ühe otsisõnaga kattuvad olemid ja lõpuks ainult märkmetega sobivad leiud. Sama vastavusega read kuvatakse vaatlusaegade järgi uuemast vanemani, võrdse aja korral ID järgi. Tühja päringuga saab sirvida kõiki leide.
 - API tagastab esiletõstu vahemikud algse kuvatava teksti UTF-16 indeksites. Iga paar tähistab kaasaarvatud algust ja väljaarvatud lõppu. Sellega kasutab veebiliides samu vasteid mis server.
 
@@ -44,12 +44,12 @@ Vaikimisi kuulab server aadressil `127.0.0.1:8080` ja loeb faili `data/findings.
 | Tähelepanek andmestikus | Käsitlus |
 | --- | --- |
 | ID-d `F-10401` ja `F-10578` esinevad kumbki kahel erineval leiul. | Esimene kirje säilitab ID, failis järgnev saab järelliite `~2`. Mõlema algne ID säilib väljal `originalId`. Omistamine on lähtefaili järjekorra piires püsiv. |
-| Osa erineva ID-ga ridadest kattub sisult. Kuus lisarida kattuvad kõigi muude väljade poolest. Kui allika päringust loobuda, on selliseid ridu 13. | Kõik 1 032 rida säilivad. Kattuvus võib kajastada eri käsitlusi või korduvaid vaatlusi ning on analüütikule nähtav. |
+| Osa erineva ID-ga ridadest kattub sisult. Kuuel lisareal kattuvad kõik muud väljad teise reaga. Kui URL-i päringuosa kõrvale jätta, leidub selliseid lisaridu 13. | Kõik 1 032 rida säilivad. Kattuvus võib kajastada eri käsitlusi või korduvaid vaatlusi ning on analüütikule nähtav. |
 | Tüüpides on tühikuid, eri tähesuurusi, `ipv4` ja `url`. Osa liigitusi on olemiga vastuolus. Näiteks `F-10788` on domeen tüübiga `ipv4`. | Tüüp puhastatakse ja `ipv4` liidetakse tüübiga `ip`. `url` kuvatakse kategoorias **Muu**. Filtrid kasutavad puhastatud lähteklassifikatsiooni. Algne tüübisilt säilib ja olemist uut tüüpi ei tuletata. |
 | Juhtum on tavaliselt string, ühel leiul kahe ID-ga massiiv ja ühel `null`. Ühes ID-s on tühik ja väiketäht. | Juhtumeid käsitletakse massiivina. ID-d puhastatakse ja viiakse suurtähtedesse. `list_cases` tuletab 40 juhtumit leidudest ning loendab mitme juhtumiga leiu igas seotud juhtumis. |
 | 910 ajatemplit on vööndiga ISO-stringid ja 122 on Unixi aeg millisekundites. | API viib mõlemad UTC ISO-kujule, järjestus kasutab vaatlushetke ning veebiliides kuvab Eesti aega. Algne väärtus säilib. Vigane või vööndita ajatempel kuvatakse puuduvana. |
 | Neli olemit algavad või lõpevad tühikuga. Neljal leiul puuduvad märkmed ja kolmel on need `null`. Osas märkmetest on HTML-i või MCP kliendile suunatud juhiseid. | Olemilt kärbitakse servatühikud. Puuduvad märkmed on `null`. Märkmed jäävad otsitavaks ja kuvatakse tekstina. MCP väljastab need andmetena. |
-| Üks viide on skeemita, üks tühi ja kaks kasutavad HTTP(S)-ist erinevat skeemi. Seitsmel viitel on UTM-parameetrid. | Domeenikujulisele skeemita viitele lisatakse HTTPS. Klõpsatavaks sobivad ainult HTTP(S)-viited ilma kasutajatunnuste ja paroolideta. Algne viide ning selle päringuparameetrid säilivad. Rakendus allikaid ise ei ava. |
+| Üks viide on skeemita, üks tühi ja kaks kasutavad HTTP(S)-ist erinevat skeemi. Seitsmel viitel on UTM-parameetrid. | Domeenikujulisele skeemita viitele lisatakse HTTPS. Klõpsatavaks sobivad ainult HTTP(S)-viited ilma kasutajatunnuste ja paroolideta. Algne viide ning selle päringuparameetrid säilivad. Allikas avaneb kasutaja klõpsuga. |
 
 Allikate `.example` domeenid on näidisviited. Kui andmefailis puudub `findings` massiiv või rea `id` või `entity`, katkestab rakendus käivitamise veateatega. Andmefaili muutmisel loetakse see uuesti järgmisel käivitusel.
 

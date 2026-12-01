@@ -149,6 +149,13 @@ td {
   overflow-wrap: anywhere;
 }
 
+.result-id {
+  margin-left: .55rem;
+  color: var(--muted);
+  font-size: .79rem;
+  white-space: nowrap;
+}
+
 .summary-cell .note-text { margin-top: .2rem; }
 
 .type-label {

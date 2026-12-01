@@ -68,7 +68,7 @@ function findingRow(finding) {
   highlight(entity, finding.entity, finding.matches.entity)
 
   const summary = element('td', undefined, 'summary-cell')
-  summary.append(entity)
+  summary.append(entity, element('span', finding.id, 'result-id'))
   if (finding.notes) {
     const notes = element('p', undefined, 'note-text')
     highlight(notes, finding.notes, finding.matches.notes)
@@ -116,7 +116,8 @@ function renderPage(data) {
   const first = number.format(data.offset + 1)
   const last = number.format(data.offset + data.findings.length)
   const count = number.format(data.total) + (data.total === 1 ? ' leid' : ' leidu')
-  status.textContent = data.total === 1 ? count : count + ' · kuvatakse ' + (first === last ? first : first + '–' + last)
+  const range = first === last ? first : first + '–' + last
+  status.textContent = data.total === 1 ? count : count + ' · kuvatakse ' + range
   byId('results').replaceChildren(...data.findings.map(findingRow))
   byId('results-table').hidden = false
 
