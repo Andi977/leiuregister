@@ -43,12 +43,12 @@ function rpc(method, params = {}, { version = protocolVersion, omit, headers = {
       id: 1,
       method,
       params: {
-        ...params,
         _meta: {
           'io.modelcontextprotocol/protocolVersion': version,
           'io.modelcontextprotocol/clientInfo': clientInfo,
           'io.modelcontextprotocol/clientCapabilities': {},
         },
+        ...params,
       },
     }),
   })
@@ -113,6 +113,19 @@ test('MCP uses discovery and stateless 2026-07-28 requests', async () => {
   } finally {
     await client.close()
   }
+})
+
+test('MCP accepts optional client identity and requires protocol capabilities', async () => {
+  const versionOnly = { 'io.modelcontextprotocol/protocolVersion': protocolVersion }
+  const anonymous = await rpc('tools/list', {
+    _meta: { ...versionOnly, 'io.modelcontextprotocol/clientCapabilities': {} },
+  })
+  assert.equal(anonymous.status, 200)
+  assert.equal((await anonymous.json()).result.tools.length, 3)
+
+  const missingCapabilities = await rpc('tools/list', { _meta: versionOnly })
+  assert.equal(missingCapabilities.status, 400)
+  assert.equal((await missingCapabilities.json()).error.code, -32602)
 })
 
 test('MCP validates required transport headers, version, method and origin', async () => {

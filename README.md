@@ -64,7 +64,7 @@ Allikate `.example` domeenid on näidisviited. Kui andmefailis puudub `findings`
 
 ## MCP
 
-`/mcp` kasutab [Streamable HTTP transporti](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) versiooniga `2026-07-28`. Iga POST on iseseisev ning sisaldab versiooni, kliendi identiteeti ja võimekusi. Kliendile on saadaval `server/discover` ja `tools/list`. Kiired lugemisoperatsioonid tagastavad JSON-vastuse.
+`/mcp` kasutab [Streamable HTTP transporti](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) versiooniga `2026-07-28`. Iga POST on iseseisev ning sisaldab protokolliversiooni ja kliendi võimekusi. Kliendi identiteedi edastamine on soovituslik. Kliendile on saadaval `server/discover` ja `tools/list`. Kiired lugemisoperatsioonid tagastavad JSON-vastuse.
 
 | Tööriist | Argumendid |
 | --- | --- |
