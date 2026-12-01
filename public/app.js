@@ -101,12 +101,20 @@ function timeElement(value, format) {
   return time
 }
 
-function caseLinks(target, caseIds) {
+function marked(text, isMatch) {
+  return isMatch ? element('mark', text) : text
+}
+
+function caseLinks(target, caseIds, matchedIds = []) {
   if (caseIds.length === 0) {
     target.append(element('span', 'Määramata', 'muted'))
     return
   }
-  joined(target, caseIds.map(id => link(id, filterUrl({ caseId: id }))))
+  joined(target, caseIds.map(id => {
+    const anchor = link(undefined, filterUrl({ caseId: id }))
+    anchor.append(marked(id, matchedIds.includes(id)))
+    return anchor
+  }))
 }
 
 function statusBadge(text, variant = 'neutral') {
@@ -127,11 +135,16 @@ function findingRow(finding) {
   highlight(entity, finding.entity, finding.matches.entity)
 
   const summary = element('td', undefined, 'summary-cell')
-  summary.append(entity, element('span', finding.id, 'result-id'))
+  const resultId = element('span', undefined, 'result-id')
+  const idMatched = finding.matches.ids.includes(finding.id) || finding.matches.ids.includes(finding.originalId)
+  resultId.append(marked(finding.id, idMatched))
+  summary.append(entity, resultId)
   const badges = listedFlags.filter(code => finding.flags.includes(code)).map(code => badge(code))
   if (finding.duplicates.length && !state.includeDuplicates) {
     const count = finding.duplicates.length
-    badges.push(badge('DUPLICATE', '+' + count + (count === 1 ? ' duplikaat' : ' duplikaati')))
+    const hidden = statusBadge('+' + count + (count === 1 ? ' duplikaat' : ' duplikaati'))
+    hidden.title = 'Sama sisuga kirjed on peidetud: ' + finding.duplicates.join(', ')
+    badges.push(hidden)
   }
   if (badges.length) {
     const list = element('span', undefined, 'badges')
@@ -148,7 +161,7 @@ function findingRow(finding) {
   type.append(statusBadge(labels[finding.type], 'brand'))
 
   const cases = element('td')
-  caseLinks(cases, finding.caseIds)
+  caseLinks(cases, finding.caseIds, finding.matches.ids)
   const observed = element('td', undefined, 'date-cell')
   observed.append(timeElement(finding.observedAt, listTime))
 
@@ -165,7 +178,14 @@ function fillOptions(select, options, selected, format) {
     option.value = id
     select.append(option)
   }
-  select.value = [...select.options].some(option => option.value === selected) ? selected : ''
+  // Keep a value from the address visible even if the list does not have it,
+  // so the form shows the filter that is in effect and submits it again.
+  if (selected && ![...select.options].some(option => option.value === selected)) {
+    const option = element('option', format(selected) + ' (0)')
+    option.value = selected
+    select.append(option)
+  }
+  select.value = selected
 }
 
 function statusText(data) {
@@ -202,6 +222,10 @@ function renderPage(data) {
     status.textContent = data.total
       ? 'Sellel lehel leide pole. Ava esimene leht või muuda otsingut.'
       : 'Leide ei leitud. Proovi teist otsingusõna või muuda filtreid.'
+    if (!data.total && data.duplicatesHidden) {
+      status.append(' Peidetud duplikaate: ' + number.format(data.duplicatesHidden) + '. ',
+        link('Näita duplikaate', pageUrl({ includeDuplicates: 'true', offset: '' })))
+    }
     if (data.total) {
       byId('previous').href = pageUrl({ offset: '' })
       byId('previous').textContent = '← Esimene leht'
@@ -237,9 +261,21 @@ const fieldLabels = {
   type: 'tüüp',
   caseId: 'juhtum',
   observedFrom: 'algus',
-  observedTo: 'lõpp (peab olema alguse järel)',
+  observedTo: 'lõpp',
   limit: 'lehe suurus',
   offset: 'lehe algus',
+}
+
+function filterError(field) {
+  const dates = /^\d{4}-\d{2}-\d{2}$/u
+  if (field === 'observedTo' && dates.test(state.observedFrom) && dates.test(state.observedTo)
+    && state.observedFrom > state.observedTo) {
+    return 'Lõppkuupäev ei tohi olla enne alguskuupäeva.'
+  }
+  if (field === 'observedFrom' || field === 'observedTo') {
+    return 'Vigane kuupäev (' + fieldLabels[field] + '). Kasuta kuju AAAA-KK-PP.'
+  }
+  return 'Vigane filter: ' + (fieldLabels[field] ?? field ?? 'tundmatu') + '. Paranda väärtus või tühjenda filtrid.'
 }
 
 async function browse() {
@@ -250,22 +286,18 @@ async function browse() {
   byId('reset').hidden = !Object.values(state).some(Boolean)
   setUpFilters()
   const query = new URLSearchParams(Object.entries(state).filter(([, value]) => value))
-  const form = byId('search-form')
   const type = byId('type')
   const caseId = byId('caseId')
-  for (const control of [type, caseId, byId('includeDuplicates')]) {
-    control.addEventListener('change', () => form.requestSubmit())
-  }
   try {
     const metadata = await getJson('/api/metadata')
     showDataset(metadata)
-    fillOptions(type, metadata.types, state.type, id => labels[id])
-    fillOptions(caseId, metadata.cases, state.caseId, id => id)
+    fillOptions(type, metadata.types, state.type, id => labels[id] ?? id)
+    const cases = metadata.unassigned ? [...metadata.cases, { id: 'none', count: metadata.unassigned }] : metadata.cases
+    fillOptions(caseId, cases, state.caseId, id => (id === 'none' ? 'Määramata' : id))
     renderPage(await getJson('/api/findings?' + query))
   } catch (error) {
-    const field = error.body?.error?.field
     byId('results-status').textContent = error.status === 400
-      ? 'Vigane filter: ' + (fieldLabels[field] ?? field ?? 'tundmatu') + '. Paranda väärtus või tühjenda filtrid.'
+      ? filterError(error.body?.error?.field)
       : 'Leidude laadimine ebaõnnestus. Värskenda lehte ja proovi uuesti.'
   }
 }
@@ -374,7 +406,12 @@ function showQuality(finding) {
 
 function showRelated(finding) {
   if (finding.related.length === 0) return
-  byId('related-title').textContent = 'Sama olem teistes leidudes (' + number.format(finding.related.length) + ')'
+  // Pseudonyms in the dataset come from a small pool of names reused across
+  // cases, so a shared name is weaker evidence than a shared address.
+  const named = finding.type === 'alias' || finding.type === 'handle'
+  byId('related-title').textContent = (named ? 'Sama nimi teistes leidudes (' : 'Sama olem teistes leidudes (')
+    + number.format(finding.related.length) + ')'
+  byId('related-note').hidden = !named
   byId('related').replaceChildren(...finding.related.map(other => {
     const row = element('tr')
     const id = element('td')

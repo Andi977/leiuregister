@@ -180,6 +180,24 @@ body {
   cursor: pointer;
 }
 
+.filters-toggle::marker { content: ''; }
+.filters-toggle::-webkit-details-marker { display: none; }
+
+.filters-toggle::after {
+  content: '';
+  width: .5em;
+  height: .5em;
+  margin-left: var(--tedi-dimensions-03);
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-25%) rotate(45deg);
+}
+
+.filters[open] > .filters-toggle::after { transform: translateY(25%) rotate(-135deg); }
+
+.filter-submit { justify-self: start; }
+#related-note { margin-bottom: var(--tedi-dimensions-05); }
+
 .filters-count:not(:empty) {
   padding-inline: var(--tedi-dimensions-05);
   border-radius: var(--tedi-radius-08);
