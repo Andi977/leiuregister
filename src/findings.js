@@ -2,47 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { DEFAULT_LIMIT, FINDING_TYPES } from './contracts.js'
 import { normalizeDocument } from './normalize.js'
-
-const graphemes = new Intl.Segmenter('et', { granularity: 'grapheme' })
-
-function fold(text) {
-  return text.toUpperCase().normalize('NFD').replace(/\p{M}/gu, '')
-}
-
-function queryTerms(query) {
-  return [...new Set(fold(query).split(/\s+/u).filter(Boolean))]
-}
-
-function highlights(text, foldedText, terms) {
-  const occurrences = []
-  for (const term of terms) {
-    for (let at = foldedText.indexOf(term); at !== -1; at = foldedText.indexOf(term, at + 1)) {
-      occurrences.push([at, at + term.length])
-    }
-  }
-  if (occurrences.length === 0) return []
-
-  // Preserve the original boundaries of graphemes, including decomposed accents.
-  const positions = []
-  for (const { index, segment } of graphemes.segment(text)) {
-    const span = [index, index + segment.length]
-    for (let unit = 0; unit < fold(segment).length; unit += 1) positions.push(span)
-  }
-
-  occurrences.sort((first, second) => first[0] - second[0])
-  const ranges = []
-  for (const [from, to] of occurrences) {
-    const start = positions[from][0]
-    const end = positions[to - 1][1]
-    const previous = ranges.at(-1)
-    if (previous && start <= previous[1]) {
-      previous[1] = Math.max(end, previous[1])
-    } else {
-      ranges.push([start, end])
-    }
-  }
-  return ranges
-}
+import { fold, highlights, matchesAny, parseQuery } from './search.js'
 
 function compareFindings(first, second) {
   if (first.observedAt !== second.observedAt) {
@@ -69,6 +29,7 @@ export function createFindingsStore(document, { sha256 = null } = {}) {
     finding,
     entity: fold(finding.entity),
     notes: fold(finding.notes ?? ''),
+    ids: [...new Set([finding.id, finding.originalId, ...finding.caseIds].map(fold))],
   }))
 
   const caseCounts = countBy(unique, finding => finding.caseIds)
@@ -84,11 +45,25 @@ export function createFindingsStore(document, { sha256 = null } = {}) {
     count: typeCounts.get(id),
   }))
 
+  function matchTerm(entry, term) {
+    if (term.id && entry.ids.includes(term.token)) return true
+    return matchesAny(entry.entity, term.patterns) || matchesAny(entry.notes, term.patterns)
+  }
+
+  function rank(entry, terms, phrase) {
+    if (terms.some(term => term.id && entry.ids.includes(term.token))) return 4
+    if (entry.entity === phrase) return 3
+    if (entry.entity.includes(phrase)) return 2
+    if (terms.some(term => matchesAny(entry.entity, term.exact))) return 1
+    return 0
+  }
+
   function search({
     query = '', type, caseId, includeDuplicates = false, limit = DEFAULT_LIMIT, offset = 0,
   } = {}) {
-    const terms = queryTerms(query)
-    const phrase = fold(query).trim().replace(/\s+/gu, ' ')
+    const terms = parseQuery(query)
+    const phrase = fold(query).replaceAll('"', ' ').trim().replace(/\s+/gu, ' ')
+    const patterns = terms.flatMap(term => term.patterns)
     const caseFilter = caseId?.trim().toUpperCase()
     const hits = []
     let duplicatesHidden = 0
@@ -96,19 +71,12 @@ export function createFindingsStore(document, { sha256 = null } = {}) {
     for (const entry of indexed) {
       if (type && entry.finding.type !== type) continue
       if (caseFilter && !entry.finding.caseIds.includes(caseFilter)) continue
-      if (!terms.every(term => entry.entity.includes(term) || entry.notes.includes(term))) continue
+      if (!terms.every(term => matchTerm(entry, term))) continue
       if (entry.finding.duplicateOf && !includeDuplicates) {
         duplicatesHidden += 1
         continue
       }
-
-      let rank = 0
-      if (terms.length) {
-        if (entry.entity === phrase) rank = 3
-        else if (entry.entity.includes(phrase)) rank = 2
-        else if (terms.some(term => entry.entity.includes(term))) rank = 1
-      }
-      hits.push({ ...entry, rank })
+      hits.push({ ...entry, rank: terms.length ? rank(entry, terms, phrase) : 0 })
     }
 
     if (terms.length) hits.sort((first, second) => second.rank - first.rank)
@@ -116,8 +84,8 @@ export function createFindingsStore(document, { sha256 = null } = {}) {
       findings: hits.slice(offset, offset + limit).map(entry => ({
         ...entry.finding,
         matches: {
-          entity: highlights(entry.finding.entity, entry.entity, terms),
-          notes: highlights(entry.finding.notes ?? '', entry.notes, terms),
+          entity: highlights(entry.finding.entity, entry.entity, patterns),
+          notes: highlights(entry.finding.notes ?? '', entry.notes, patterns),
         },
       })),
       total: hits.length,

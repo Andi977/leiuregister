@@ -58,7 +58,9 @@ test('matches both languages, keeps punctuation and returns original text ranges
   assert.equal(address.id, 'F-2')
   assert.deepEqual(alias.matches.entity, [[0, 7]])
   assert.equal(alias.entity.slice(...alias.matches.entity[0]), 'O\u0308ökull')
-  assert.equal(store.search({ query: 'OÖKULL ONGITSUS' }).total, 1)
+  // "õngitsus" also finds the English "phishing" through the glossary.
+  assert.equal(store.search({ query: 'OÖKULL ONGITSUS' }).total, 2)
+  assert.equal(store.search({ query: '"OÖKULL" "ONGITSUS"' }).total, 1)
   assert.deepEqual(store.search({ query: 'phishing kit' }).findings.map(row => row.id), [
     'F-2', 'F-1~2',
   ])
