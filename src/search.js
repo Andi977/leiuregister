@@ -1,9 +1,13 @@
-import { GLOSSARY } from './glossary.js'
+import { ENDINGS, GLOSSARY } from './glossary.js'
 
 const graphemes = new Intl.Segmenter('et', { granularity: 'grapheme' })
 const WORD_CHARACTER = /[\p{L}\p{N}]/u
 const NATURAL_WORD = /^\p{L}+(?:-\p{L}+)*$/u
 const ID_TOKEN = /^[FC]-\d+(?:~\d+)?$/u
+const TYPOGRAPHIC_QUOTES = /[“”„‟«»]/gu
+// Punctuation around a word, such as "(C-117)," or "@handle". Inner dots,
+// hyphens and @ signs stay, so IP addresses, e-mails and IDs keep their form.
+const EDGE_PUNCTUATION = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu
 const SHORT_TERM = 3
 const STEM_FROM = 6
 const MIN_STEM = 5
@@ -13,12 +17,18 @@ export function fold(text) {
   return text.toUpperCase().normalize('NFD').replace(/\p{M}/gu, '')
 }
 
-const glossary = GLOSSARY.map(group => group.map(fold))
+const glossary = GLOSSARY.map(group => ({
+  words: [...group.en, ...group.et].map(fold),
+  roots: [
+    ...group.en.map(root => ({ root: fold(root), endings: new Set(ENDINGS.en.map(fold)) })),
+    ...group.et.map(root => ({ root: fold(root), endings: new Set(ENDINGS.et.map(fold)) })),
+  ],
+}))
 
 function pattern(text) {
   // Short fragments match only at the start of a word, so "ip" finds
   // "IP-aadress" but not "Tühipüüdja".
-  return { text, wordStart: text.length <= SHORT_TERM }
+  return { text, wordStart: text.length <= SHORT_TERM, wordEnd: false }
 }
 
 /**
@@ -32,38 +42,53 @@ function stem(token) {
   return token.slice(0, Math.max(MIN_STEM, token.length - 2))
 }
 
-function translations(token, tokenStem) {
+/**
+ * A word expands to its glossary group only if it is a glossary root followed
+ * by an ending of the root's language, or an almost complete root. Identifiers
+ * such as "user.lumen@flat.test" and unrelated words such as "dayton" or
+ * "checksum" are not translated.
+ */
+function translations(token) {
+  if (!NATURAL_WORD.test(token)) return []
   const words = []
   for (const group of glossary) {
-    const related = group.some(word =>
-      token.startsWith(word)
-      || (tokenStem && tokenStem.startsWith(word))
-      || (token.length >= 4 && word.startsWith(token)))
-    if (related) words.push(...group)
+    const related = group.roots.some(({ root, endings }) =>
+      (token.startsWith(root) && endings.has(token.slice(root.length)))
+      || (token.length >= 4 && root.startsWith(token) && root.length - token.length <= 2))
+    if (related) words.push(...group.words)
   }
   return words
 }
 
+function normalizeQuotes(query) {
+  const text = query.replace(TYPOGRAPHIC_QUOTES, '"')
+  // An unmatched quote would otherwise be searched as a character.
+  const quotes = text.split('"').length - 1
+  return quotes % 2 === 0 ? text : text.replace(/"(?=[^"]*$)/u, ' ')
+}
+
 /**
  * Splits a query into terms. Every term must match the entity, the notes or
- * an identifier. Quoted text is matched as one exact phrase.
+ * an identifier. Quoted text is matched as one exact phrase of whole words.
  */
 export function parseQuery(query = '') {
   const terms = []
   const seen = new Set()
-  for (const [, quoted, word] of query.matchAll(/"([^"]*)"|(\S+)/gu)) {
-    const token = fold(quoted ?? word).trim().replace(/\s+/gu, ' ')
+  for (const [, quoted, word] of normalizeQuotes(query).matchAll(/"([^"]*)"|(\S+)/gu)) {
+    const raw = quoted ?? word.replace(EDGE_PUNCTUATION, '')
+    const token = fold(raw).trim().replace(/\s+/gu, ' ')
     if (!token || seen.has(token)) continue
     seen.add(token)
 
     if (quoted !== undefined) {
-      terms.push({ token, id: false, patterns: [pattern(token)], exact: [pattern(token)] })
+      const phrase = { text: token, wordStart: true, wordEnd: true }
+      terms.push({ token, id: ID_TOKEN.test(token), patterns: [phrase], exact: [phrase] })
       continue
     }
     const tokenStem = stem(token)
     const alternatives = new Map([[token, pattern(token)]])
-    if (tokenStem) alternatives.set(tokenStem, { text: tokenStem, wordStart: true })
-    for (const word of translations(token, tokenStem)) {
+    if (tokenStem) alternatives.set(tokenStem, { text: tokenStem, wordStart: true, wordEnd: false })
+    for (const word of translations(token)) {
       if (!alternatives.has(word)) alternatives.set(word, pattern(word))
     }
     terms.push({
@@ -76,20 +101,29 @@ export function parseQuery(query = '') {
   return terms
 }
 
-function isWordStart(text, at) {
-  return at === 0 || !WORD_CHARACTER.test(text[at - 1])
+/** True when the character at index is outside the text or not a letter or digit. */
+function isBoundary(text, index) {
+  return index < 0 || index >= text.length || !WORD_CHARACTER.test(text[index])
 }
 
-function occurrences(foldedText, { text, wordStart }) {
+function occurrences(foldedText, { text, wordStart, wordEnd }) {
   const found = []
   for (let at = foldedText.indexOf(text); at !== -1; at = foldedText.indexOf(text, at + 1)) {
-    if (!wordStart || isWordStart(foldedText, at)) found.push([at, at + text.length])
+    const end = at + text.length
+    if (wordStart && !isBoundary(foldedText, at - 1)) continue
+    if (wordEnd && !isBoundary(foldedText, end)) continue
+    found.push([at, end])
   }
   return found
 }
 
 export function matchesAny(foldedText, patterns) {
   return patterns.some(item => occurrences(foldedText, item).length > 0)
+}
+
+/** The same rule as for query terms, applied to a whole phrase. */
+export function phrasePattern(text) {
+  return pattern(text)
 }
 
 /**

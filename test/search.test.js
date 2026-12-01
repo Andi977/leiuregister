@@ -93,7 +93,7 @@ test('parses terms, stems and translations', () => {
   assert.deepEqual(parseQuery('a a "b  c"').map(item => item.token), ['A', 'B C'])
   assert.equal(parseQuery('F-10401~2')[0].id, true)
   assert.deepEqual(parseQuery('server')[0].patterns, [
-    { text: 'SERVER', wordStart: false }, { text: 'SERVE', wordStart: true },
+    { text: 'SERVER', wordStart: false, wordEnd: false }, { text: 'SERVE', wordStart: true, wordEnd: false },
   ])
 })
 
@@ -102,4 +102,46 @@ test('maps folded matches back to decomposed characters', () => {
   const patterns = parseQuery('ookull oun').flatMap(term => term.patterns)
   const ranges = highlights(text, fold(text), patterns)
   assert.deepEqual(ranges.map(range => text.slice(...range)), ['O\u0308ökull', 'Õun'])
+})
+
+test('translates only natural words with endings of the same language', () => {
+  const expanded = query => parseQuery(query)[0].patterns.map(item => item.text)
+  for (const word of ['user.lumen@flat.test', 'dayton', 'checksum', 'casefile_77', 'hashcat', 'samantha', 'mess']) {
+    assert.ok(expanded(word).every(text => text.startsWith(fold(word).slice(0, 4))), word)
+  }
+  assert.ok(expanded('attacks').includes(fold('rünnak')))
+  assert.ok(expanded('rünnakut').includes('ATTACK'))
+  assert.ok(expanded('sisselogimisi').includes('LOGIN'))
+  assert.ok(expanded('kontrolli').includes('CHECK'))
+  assert.ok(expanded('domai').includes('DOMEEN'))
+  assert.ok(!expanded('failed').includes('FILE'))
+})
+
+test('normalizes quotes and punctuation around words', () => {
+  assert.deepEqual(ids('„phishing kit“'), ['F-2'])
+  assert.deepEqual(ids('«phishing kit»'), ['F-2'])
+  assert.deepEqual(ids('"phishing kit'), ['F-2'])
+  assert.deepEqual(ids('(phishing),'), ['F-1', 'F-2'])
+  assert.deepEqual(ids('"F-2"'), ['F-2'])
+  assert.deepEqual(ids('(C-117),'), ['F-5'])
+  assert.deepEqual(ids('"hing kit"'), [])
+  assert.deepEqual(ids('"192.0.2.15"'), [])
+  assert.deepEqual(ids('"192.0.2.157"'), ['F-2'])
+})
+
+test('ranks entity matches by strength and reports matched IDs', () => {
+  const ranked = createFindingsStore({
+    findings: [
+      { id: 'F-1', entity: 'Tühipüüdja', type: 'alias', notes: 'Sõnum saadeti samalt IP-aadressilt.',
+        observedAt: '2026-10-05T10:00:00Z' },
+      { id: 'F-2', entity: 'ip-range.test', type: 'domain', notes: 'n', observedAt: '2026-10-01T10:00:00Z' },
+      { id: 'F-3', entity: 'rünnak.test', type: 'domain', notes: 'n', observedAt: '2026-10-01T10:00:00Z' },
+      { id: 'F-4', entity: 'other.test', type: 'domain', notes: 'Attack noted.', observedAt: '2026-10-09T10:00:00Z' },
+    ],
+  })
+  assert.deepEqual(ranked.search({ query: 'ip' }).findings.map(finding => finding.id), ['F-2', 'F-1'])
+  assert.deepEqual(ranked.search({ query: 'attack' }).findings.map(finding => finding.id), ['F-3', 'F-4'])
+  assert.deepEqual(store.search({ query: 'C-117' }).findings[0].matches.ids, ['C-117'])
+  assert.deepEqual(store.search({ query: 'f-2' }).findings[0].matches.ids, ['F-2'])
+  assert.deepEqual(store.search({ query: 'phishing' }).findings[0].matches.ids, [])
 })

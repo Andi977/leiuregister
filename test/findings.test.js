@@ -60,12 +60,13 @@ test('matches both languages, keeps punctuation and returns original text ranges
   assert.equal(alias.entity.slice(...alias.matches.entity[0]), 'O\u0308ökull')
   // "õngitsus" also finds the English "phishing" through the glossary.
   assert.equal(store.search({ query: 'OÖKULL ONGITSUS' }).total, 2)
-  assert.equal(store.search({ query: '"OÖKULL" "ONGITSUS"' }).total, 1)
+  assert.equal(store.search({ query: '"OÖKULL" "ONGITSUSKAMPAANIAS"' }).total, 1)
   assert.deepEqual(store.search({ query: 'phishing kit' }).findings.map(row => row.id), [
     'F-2', 'F-1~2',
   ])
   assert.equal(store.search({ query: '0.113.8' }).findings[0].id, 'F-2')
-  assert.equal(store.search({ query: 'example*' }).total, 0)
+  // Punctuation around a word, such as a wildcard, is ignored.
+  assert.equal(store.search({ query: 'example*' }).total, store.search({ query: 'example' }).total)
 })
 
 test('combines case and type filters before stable pagination', () => {
