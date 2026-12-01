@@ -109,7 +109,8 @@ test('MCP uses discovery and stateless 2026-07-28 requests', async () => {
 
     const missing = await client.callTool({ name: 'get_finding', arguments: { id: 'missing' } })
     assert.equal(missing.isError, true)
-    assert.equal(missing.structuredContent.error, 'NOT_FOUND')
+    assert.equal(missing.structuredContent, undefined)
+    assert.match(missing.content[0].text, /missing not found/u)
   } finally {
     await client.close()
   }

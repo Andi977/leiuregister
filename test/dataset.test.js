@@ -66,10 +66,10 @@ test('flags the documented identifiers, sources and notes', () => {
   assert.equal(findings.filter(finding => /utm_/u.test(finding.sourceUrlOriginal ?? '')).length, 7)
 })
 
-test('finds both languages of the paired notes', () => {
+test('finds notes in both languages for a query in either', () => {
   const total = query => store.search({ query }).total
   assert.equal(total('"phishing"'), 61)
-  assert.equal(total('"õngitsus"'), 63)
+  assert.equal(total('"õngitsuskampaanias"'), 63)
   assert.equal(total('phishing'), 124)
   assert.equal(total('õngitsus'), 124)
   assert.equal(total('rünnak'), total('incident'))

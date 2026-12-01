@@ -74,6 +74,16 @@ test('filters by observation date in Estonian time', async () => {
   assert.equal((await search('observedFrom=24.10.2026')).body.error.field, 'observedFrom')
 })
 
+test('finds a duplicate by its own ID and looks up IDs in any letter case', async () => {
+  const own = await search('q=F-2')
+  assert.deepEqual(own.body.findings.map(finding => finding.id), ['F-2'])
+  assert.deepEqual(own.body.findings[0].matches.ids, ['F-2'])
+  const byCase = await search('q=C-1')
+  assert.deepEqual(byCase.body.findings.map(finding => finding.id), ['F-1'])
+  assert.equal(byCase.body.duplicatesHidden, 1)
+  assert.equal((await fetch(base + '/api/findings/f-2')).status, 200)
+})
+
 test('returns related findings and quality flags in the detail', async () => {
   const response = await fetch(base + '/api/findings/F-2')
   const finding = await response.json()
@@ -126,7 +136,10 @@ test('MCP tools declare output schemas and return conforming results', async () 
     })
     assert.equal(reversed.isError, true)
 
-    const detail = await client.callTool({ name: 'get_finding', arguments: { id: 'F-1' } })
+    const unassigned = await client.callTool({ name: 'search_findings', arguments: { caseId: 'none' } })
+    assert.deepEqual(unassigned.structuredContent.findings.map(finding => finding.id), ['F-4'])
+
+    const detail = await client.callTool({ name: 'get_finding', arguments: { id: 'f-1' } })
     assert.deepEqual(detail.structuredContent.related.map(other => other.id), ['F-3'])
     assert.deepEqual(detail.structuredContent.duplicates, ['F-2'])
 
