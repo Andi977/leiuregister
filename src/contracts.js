@@ -10,7 +10,7 @@ export const FLAGS = {
   DUPLICATE: 'Same content as the finding in duplicateOf, apart from formatting.',
   ID_COLLISION: 'Another source row uses the same original ID; see sameOriginalId.',
   CASE_MISSING: 'The finding is not linked to a case.',
-  TIMESTAMP_MISSING: 'The observation time is missing or invalid.',
+  TIMESTAMP_MISSING: 'The observation time is missing or invalid (numbers must be epoch milliseconds).',
   SOURCE_MISSING: 'The source reference is empty.',
   SOURCE_UNSAFE: 'The source reference is not an HTTP(S) address and is not linked.',
   SOURCE_REPAIRED: 'The source reference lacked a scheme; https:// was added.',
@@ -24,9 +24,10 @@ const timeFilter = z.union([z.iso.date(), z.iso.datetime({ offset: true })])
 
 export const searchInput = z.strictObject({
   query: z.string().max(MAX_QUERY_LENGTH).optional()
-    .describe('Words to find in entities and notes, in Estonian or English. Quote a phrase for an exact match.'),
+    .describe('Words to find in entities, notes and IDs. Quote a phrase for an exact match.'),
   type: z.enum(FINDING_TYPES).optional(),
-  caseId: z.string().trim().min(1).max(100).optional(),
+  caseId: z.string().trim().min(1).max(100).optional()
+    .describe('A case ID such as C-117, or "none" for findings without a case.'),
   observedFrom: timeFilter.optional()
     .describe('Earliest observation time. A date (YYYY-MM-DD) means the start of that day in Estonian time.'),
   observedTo: timeFilter.optional()
@@ -42,16 +43,19 @@ export const searchInput = z.strictObject({
 )
 
 export const findingInput = z.strictObject({
-  id: z.string().trim().min(1).max(100).describe('A finding ID, for example F-10401 or F-10401~2.'),
+  id: z.string().trim().min(1).max(100)
+    .describe('A finding ID, for example F-10401 or F-10401~2. Letter case does not matter.'),
 })
 
 const findingFields = {
   id: z.string(),
   originalId: z.string(),
-  entity: z.string(),
+  entity: z.string().describe('Entity with surrounding whitespace removed.'),
+  entityOriginal: z.string(),
   type: z.enum(FINDING_TYPES),
   typeOriginal: z.string().nullable(),
   caseIds: z.array(z.string()),
+  caseIdOriginal: z.unknown().describe('The caseId value exactly as in the source file.'),
   observedAt: z.string().nullable().describe('UTC ISO 8601 time, or null.'),
   observedAtOriginal: z.union([z.string(), z.number()]).nullable(),
   sourceUrl: z.string().nullable().describe('Safe HTTP(S) link without tracking parameters, or null.'),
@@ -67,8 +71,11 @@ const range = z.tuple([z.int(), z.int()])
 export const searchOutput = z.object({
   findings: z.array(z.object({
     ...findingFields,
-    matches: z.object({ entity: z.array(range), notes: z.array(range) })
-      .describe('Highlight ranges as UTF-16 [start, end) indexes.'),
+    matches: z.object({
+      entity: z.array(range),
+      notes: z.array(range),
+      ids: z.array(z.string()).describe('Finding or case IDs that the query named.'),
+    }).describe('Highlight ranges as UTF-16 [start, end) indexes and the matched IDs.'),
   })),
   total: z.int(),
   duplicatesHidden: z.int(),

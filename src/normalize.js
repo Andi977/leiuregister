@@ -9,11 +9,21 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u
 const ETH_ADDRESS = /^0x[0-9a-f]{40}$/iu
 const BTC_ADDRESS = /^(?:bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/u
 const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/iu
-const HANDLE = /^[a-z0-9_.-]+$/u
+const HANDLE = /^[a-z0-9_.-]+$/iu
 const STRUCTURED_TYPES = new Set(['ip', 'email', 'wallet', 'domain'])
-// A domain-shaped string can also be a user name such as "john.doe", so only
-// these formats are strong enough to override a handle or alias label.
-const UNAMBIGUOUS_TYPES = new Set(['ip', 'email', 'wallet'])
+// Loose shapes of each structured type. A label is replaced only when the
+// entity cannot have that shape, so a Monero address, an IDN domain or an
+// address with a port keeps its label although the detectors do not know it.
+const PLAUSIBLE = {
+  ip: /^[\[\]0-9a-f:.\/%]+$/iu,
+  email: /@/u,
+  domain: /^[^\s@/]+\.[^\s@/]+$/u,
+  wallet: /^[a-z0-9]{20,}$/iu,
+}
+// Only formats that cannot be read as a user name override a handle or alias
+// label. "john.doe" can be a user name and base58 can spell a word, so domain
+// and Bitcoin-style shapes do not count; "@user@host" is a Fediverse handle.
+const EPOCH_MS = { min: 1e12, max: 1e13 }
 
 const MARKUP = /<\/?[a-z][^>]*>|&(?:[a-z]+|#\d+|#x[0-9a-f]+);/iu
 const INSTRUCTIONS = new RegExp([
@@ -57,13 +67,16 @@ export function resolveType(entity, typeOriginal) {
   if (STRUCTURED_TYPES.has(declared)) {
     if (detected === declared) return { type: declared, corrected: false }
     if (detected) return { type: detected, corrected: true }
+    if (PLAUSIBLE[declared].test(entity)) return { type: declared, corrected: false }
     return { type: HANDLE.test(entity) ? 'handle' : 'alias', corrected: true }
   }
   if (declared === 'other') {
     return detected ? { type: detected, corrected: true } : { type: 'other', corrected: false }
   }
-  if (detected && UNAMBIGUOUS_TYPES.has(detected)) return { type: detected, corrected: true }
-  return { type: declared, corrected: false }
+  const unambiguous = detected === 'ip'
+    || (detected === 'email' && !entity.startsWith('@'))
+    || ETH_ADDRESS.test(entity)
+  return unambiguous ? { type: detected, corrected: true } : { type: declared, corrected: false }
 }
 
 function normalizeCaseIds(value) {
@@ -72,7 +85,10 @@ function normalizeCaseIds(value) {
 }
 
 function normalizeTimestamp(value) {
-  if (!Number.isSafeInteger(value) && !isoTimestamp.safeParse(value).success) return null
+  if (typeof value === 'number' && !(Number.isSafeInteger(value) && value >= EPOCH_MS.min && value < EPOCH_MS.max)) {
+    return null
+  }
+  if (typeof value !== 'number' && !isoTimestamp.safeParse(value).success) return null
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
@@ -183,9 +199,11 @@ export function normalizeDocument(document) {
       id,
       originalId,
       entity,
+      entityOriginal: row.entity,
       type,
       typeOriginal,
       caseIds,
+      caseIdOriginal: row.caseId ?? null,
       observedAt,
       observedAtOriginal,
       sourceUrl: source.url,

@@ -104,3 +104,34 @@ test('counts cases and types without duplicates and reports them separately', ()
   assert.deepEqual(shown.findings.map(finding => finding.id), ['F-1', 'F-2'])
   assert.equal(shown.duplicatesHidden, 0)
 })
+
+test('keeps a structured label when the entity can have that shape', () => {
+  const keep = (entity, label, type) => assert.deepEqual(resolveType(entity, label), { type, corrected: false }, entity)
+  keep('44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A', 'wallet', 'wallet')
+  keep('TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', 'wallet', 'wallet')
+  keep('pärnu.ee', 'domain', 'domain')
+  keep('203.0.113.5:8443', 'ip', 'ip')
+  keep('203.0.113.0/24', 'ip', 'ip')
+  keep('1HappyNinjaWarriorKingFromTartu', 'handle', 'handle')
+  keep('bc1qwertyzxcvnm', 'handle', 'handle')
+  keep('@user@mastodon.social', 'handle', 'handle')
+  assert.deepEqual(resolveType('JohnDoe', 'ip'), { type: 'handle', corrected: true })
+  assert.deepEqual(resolveType('0x502ed0bf2a35bc83220658a70a09f2d4b69fc2d0', 'handle'),
+    { type: 'wallet', corrected: true })
+})
+
+test('accepts only epoch milliseconds as numeric timestamps and keeps raw values', () => {
+  const [ms, seconds, zero, negative] = normalizeDocument({
+    findings: [1789082402000, 1789082402, 0, -5].map((observedAt, index) => ({
+      id: 'F-' + index, entity: ' x.example ', type: 'domain', caseId: [' c-1 '], observedAt,
+    })),
+  })
+  assert.equal(ms.observedAt, '2026-09-10T23:20:02.000Z')
+  for (const finding of [seconds, zero, negative]) {
+    assert.equal(finding.observedAt, null)
+    assert.ok(finding.flags.includes('TIMESTAMP_MISSING'))
+  }
+  assert.equal(ms.entityOriginal, ' x.example ')
+  assert.deepEqual(ms.caseIdOriginal, [' c-1 '])
+  assert.deepEqual(ms.caseIds, ['C-1'])
+})
