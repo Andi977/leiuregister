@@ -86,3 +86,50 @@ test('highlights only text that matches the query', () => {
   assert.ok(short.every(finding => finding.matches.entity.length === 0 || /\bIP\b|^\d/u.test(finding.entity)))
   assert.equal(store.search({ query: 'hip' }).total, 0)
 })
+
+test('pins the raw-value observations behind the README', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const raw = JSON.parse(await readFile(new URL('../data/findings.json', import.meta.url), 'utf8')).findings
+
+  const kinds = { Z: 0, '+02:00': 0, '+03:00': 0, number: 0 }
+  for (const { observedAt } of raw) {
+    if (typeof observedAt === 'number') kinds.number += 1
+    else kinds[observedAt.endsWith('Z') ? 'Z' : observedAt.slice(-6)] += 1
+  }
+  assert.deepEqual(kinds, { Z: 730, '+02:00': 27, '+03:00': 153, number: 122 })
+  const summerTimeEnd = Date.parse('2026-10-25T01:00:00Z')
+  for (const { observedAt } of raw.filter(row => typeof row.observedAt === 'string')) {
+    if (observedAt.endsWith('+03:00')) assert.ok(Date.parse(observedAt) < summerTimeEnd, observedAt)
+    if (observedAt.endsWith('+02:00')) assert.ok(Date.parse(observedAt) >= summerTimeEnd, observedAt)
+  }
+
+  assert.equal(raw.filter(row => !('notes' in row)).length, 4)
+  assert.equal(raw.filter(row => row.notes === null).length, 3)
+  const byId = id => raw.find(row => row.id === id)
+  assert.deepEqual(byId('F-10906').caseId, ['C-104', 'C-122'])
+  assert.equal(byId('F-10335').caseId, ' c-117')
+  assert.equal(byId('F-10767').caseId, null)
+
+  // How each duplicate differs from its primary row.
+  const kindsOfCopy = { exact: 0, whitespace: 0, upperCase: 0, epoch: 0, trailingSlash: 0, utm: 0 }
+  for (const copy of findings.filter(finding => finding.duplicateOf)) {
+    const primary = findings.find(finding => finding.id === copy.duplicateOf)
+    let differs = false
+    if (copy.entityOriginal !== copy.entityOriginal.trim()) { kindsOfCopy.whitespace += 1; differs = true }
+    if (copy.entity !== primary.entity) { kindsOfCopy.upperCase += 1; differs = true }
+    if (copy.observedAtOriginal !== primary.observedAtOriginal) { kindsOfCopy.epoch += 1; differs = true }
+    if (copy.sourceUrlOriginal.includes('utm_')) { kindsOfCopy.utm += 1; differs = true }
+    else if (copy.sourceUrlOriginal !== primary.sourceUrlOriginal) { kindsOfCopy.trailingSlash += 1; differs = true }
+    if (!differs) kindsOfCopy.exact += 1
+  }
+  assert.deepEqual(kindsOfCopy, { exact: 6, whitespace: 4, upperCase: 3, epoch: 5, trailingSlash: 5, utm: 7 })
+
+  const aliasCases = Map.groupBy(findings.filter(finding => finding.type === 'alias' && !finding.duplicateOf),
+    finding => finding.entity)
+  assert.equal(aliasCases.size, 15)
+  assert.equal(Math.max(...[...aliasCases.values()].map(group => new Set(group.flatMap(f => f.caseIds)).size)), 15)
+  assert.ok(findings.filter(finding => finding.type === 'wallet').every(finding => /^0x[0-9a-f]{40}$/iu.test(finding.entity)))
+
+  assert.equal(store.search({ observedFrom: '2026-09-01', observedTo: '2026-10-31' }).total, 1001)
+  assert.equal(store.search({ observedFrom: '2026-11-01' }).findings[0].id, 'F-10868')
+})
