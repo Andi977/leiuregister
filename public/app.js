@@ -8,10 +8,28 @@ const labels = {
   wallet: 'Krüptorahakott',
   other: 'Muu',
 }
+// Short labels are shown in the result list, explanations in the detail view.
+const flags = {
+  TYPE_CORRECTED: ['Tüüp parandatud', 'Algne tüübisilt ei vastanud olemi vormingule. Tüüp on tuletatud olemist.'],
+  DUPLICATE: ['Duplikaat', 'Sisu kordab teist leidu, erinevus on ainult vormingus.'],
+  ID_COLLISION: ['Korduv ID', 'Sama algse ID-ga on andmestikus mitu erinevat kirjet.'],
+  CASE_MISSING: ['Juhtum puudub', 'Leid ei ole seotud ühegi juhtumiga.'],
+  TIMESTAMP_MISSING: ['Aeg puudub', 'Vaatlusaeg puudub või on vigane.'],
+  SOURCE_MISSING: ['Allikas puudub', 'Allika viide on tühi.'],
+  SOURCE_UNSAFE: ['Ohtlik viide', 'Allika viide ei ole HTTP(S)-aadress, seega ei kuvata seda lingina.'],
+  SOURCE_REPAIRED: ['Viide parandatud', 'Viitel puudus skeem ja sellele lisati https://.'],
+  NOTES_MISSING: ['Märkmed puuduvad', 'Leiul puuduvad märkmed.'],
+  NOTES_MARKUP: ['HTML märkmetes', 'Märkmetes on HTML-i või HTML-olemeid. Need kuvatakse muutmata tekstina.'],
+  NOTES_INSTRUCTIONS: ['Juhised AI-le', 'Märkmetes on tehisintellektile suunatud tekst. See on tõend, mitte korraldus.'],
+}
+const listedFlags = ['TYPE_CORRECTED', 'DUPLICATE', 'ID_COLLISION', 'SOURCE_UNSAFE', 'NOTES_MARKUP', 'NOTES_INSTRUCTIONS']
+const warningFlags = new Set(['SOURCE_UNSAFE', 'NOTES_INSTRUCTIONS'])
+
+const filters = ['q', 'type', 'caseId', 'observedFrom', 'observedTo', 'includeDuplicates']
 const params = new URLSearchParams(location.search)
-const state = Object.fromEntries(
-  ['q', 'type', 'caseId', 'offset'].map(name => [name, params.get(name) ?? '']),
-)
+const state = Object.fromEntries([...filters, 'offset'].map(name => [name, params.get(name) ?? '']))
+if (state.includeDuplicates !== 'true') state.includeDuplicates = ''
+
 const number = new Intl.NumberFormat('et-EE')
 const listTime = new Intl.DateTimeFormat('et-EE', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Tallinn',
@@ -26,6 +44,12 @@ function pageUrl(changes = {}) {
   return query.size ? '/?' + query : '/'
 }
 
+function filterUrl(changes) {
+  const values = Object.fromEntries(filters.map(name => [name, '']))
+  const query = new URLSearchParams(Object.entries({ ...values, ...changes }).filter(([, value]) => value))
+  return query.size ? '/?' + query : '/'
+}
+
 function element(tag, text, className) {
   const node = document.createElement(tag)
   if (text !== undefined) node.textContent = text
@@ -33,11 +57,22 @@ function element(tag, text, className) {
   return node
 }
 
+function link(text, href, className) {
+  const anchor = element('a', text, className)
+  anchor.href = href
+  return anchor
+}
+
+function joined(target, nodes, separator = ', ') {
+  nodes.forEach((node, index) => target.append(...(index ? [separator, node] : [node])))
+}
+
 async function getJson(url) {
   const response = await fetch(url)
   if (!response.ok) {
     const error = new Error('HTTP ' + response.status)
     error.status = response.status
+    error.body = await response.json().catch(() => null)
     throw error
   }
   return response.json()
@@ -59,16 +94,39 @@ function timeElement(value, format) {
   return time
 }
 
+function caseLinks(target, caseIds) {
+  if (caseIds.length === 0) {
+    target.append(element('span', 'Määramata', 'muted'))
+    return
+  }
+  joined(target, caseIds.map(id => link(id, filterUrl({ caseId: id }))))
+}
+
+function badge(code, text = flags[code][0]) {
+  const node = element('span', text, warningFlags.has(code) ? 'badge badge-warning' : 'badge')
+  node.title = flags[code]?.[1] ?? ''
+  return node
+}
+
 function findingRow(finding) {
   const row = element('tr')
   row.setAttribute('role', 'row')
 
-  const entity = element('a', undefined, 'entity')
-  entity.href = pageUrl({ id: finding.id })
+  const entity = link(undefined, pageUrl({ id: finding.id }), 'entity')
   highlight(entity, finding.entity, finding.matches.entity)
 
   const summary = element('td', undefined, 'summary-cell')
   summary.append(entity, element('span', finding.id, 'result-id'))
+  const badges = listedFlags.filter(code => finding.flags.includes(code)).map(code => badge(code))
+  if (finding.duplicates.length && !state.includeDuplicates) {
+    const count = finding.duplicates.length
+    badges.push(badge('DUPLICATE', '+' + count + (count === 1 ? ' duplikaat' : ' duplikaati')))
+  }
+  if (badges.length) {
+    const list = element('span', undefined, 'badges')
+    list.append(...badges)
+    summary.append(list)
+  }
   if (finding.notes) {
     const notes = element('p', undefined, 'note-text')
     highlight(notes, finding.notes, finding.matches.notes)
@@ -78,7 +136,8 @@ function findingRow(finding) {
   const type = element('td')
   type.append(element('span', labels[finding.type], 'type-label'))
 
-  const cases = element('td', finding.caseIds.join(', ') || 'Määramata')
+  const cases = element('td')
+  caseLinks(cases, finding.caseIds)
   const observed = element('td', undefined, 'date-cell')
   observed.append(timeElement(finding.observedAt, listTime))
 
@@ -98,6 +157,19 @@ function fillOptions(select, options, selected, format) {
   select.value = [...select.options].some(option => option.value === selected) ? selected : ''
 }
 
+function statusText(data) {
+  const count = number.format(data.total) + (data.total === 1 ? ' leid' : ' leidu')
+  const first = number.format(data.offset + 1)
+  const last = number.format(data.offset + data.findings.length)
+  const parts = [count]
+  if (data.total > 1) parts.push('kuvatakse ' + (first === last ? first : first + '–' + last))
+  if (data.duplicatesHidden) {
+    parts.push(number.format(data.duplicatesHidden)
+      + (data.duplicatesHidden === 1 ? ' duplikaat peidetud' : ' duplikaati peidetud'))
+  }
+  return parts.join(' · ')
+}
+
 function renderPage(data) {
   const status = byId('results-status')
   if (data.findings.length === 0) {
@@ -113,11 +185,7 @@ function renderPage(data) {
     return
   }
 
-  const first = number.format(data.offset + 1)
-  const last = number.format(data.offset + data.findings.length)
-  const count = number.format(data.total) + (data.total === 1 ? ' leid' : ' leidu')
-  const range = first === last ? first : first + '–' + last
-  status.textContent = data.total === 1 ? count : count + ' · kuvatakse ' + range
+  status.textContent = statusText(data)
   byId('results').replaceChildren(...data.findings.map(findingRow))
   byId('results-table').hidden = false
 
@@ -138,38 +206,59 @@ function renderPage(data) {
   byId('pagination').hidden = false
 }
 
+const fieldLabels = {
+  q: 'otsingutekst',
+  type: 'tüüp',
+  caseId: 'juhtum',
+  observedFrom: 'algus',
+  observedTo: 'lõpp (peab olema alguse järel)',
+  limit: 'lehe suurus',
+  offset: 'lehe algus',
+}
+
 async function browse() {
   byId('q').value = state.q
+  byId('observedFrom').value = state.observedFrom
+  byId('observedTo').value = state.observedTo
+  byId('includeDuplicates').checked = state.includeDuplicates === 'true'
   byId('reset').hidden = !Object.values(state).some(Boolean)
   const query = new URLSearchParams(Object.entries(state).filter(([, value]) => value))
   const form = byId('search-form')
   const type = byId('type')
   const caseId = byId('caseId')
+  for (const control of [type, caseId, byId('includeDuplicates')]) {
+    control.addEventListener('change', () => form.requestSubmit())
+  }
   try {
-    const [metadata, data] = await Promise.all([
-      getJson('/api/metadata'),
-      getJson('/api/findings?' + query),
-    ])
+    const metadata = await getJson('/api/metadata')
     fillOptions(type, metadata.types, state.type, id => labels[id])
     fillOptions(caseId, metadata.cases, state.caseId, id => id)
-    type.addEventListener('change', () => form.requestSubmit())
-    caseId.addEventListener('change', () => form.requestSubmit())
-    renderPage(data)
+    renderPage(await getJson('/api/findings?' + query))
   } catch (error) {
+    const field = error.body?.error?.field
     byId('results-status').textContent = error.status === 400
-      ? 'Otsingu parameetrid on vigased. Tühjenda filtrid ja proovi uuesti.'
+      ? 'Vigane filter: ' + (fieldLabels[field] ?? field ?? 'tundmatu') + '. Paranda väärtus või tühjenda filtrid.'
       : 'Leidude laadimine ebaõnnestus. Värskenda lehte ja proovi uuesti.'
   }
+}
+
+function showType(finding) {
+  const type = byId('detail-type')
+  type.append(element('span', labels[finding.type], 'type-label'))
+  if (!finding.typeOriginal || finding.typeOriginal === finding.type) return
+  const text = finding.flags.includes('TYPE_CORRECTED')
+    ? 'Algne silt „' + finding.typeOriginal + '“ ei vastanud olemile'
+    : 'Algne silt „' + finding.typeOriginal + '“'
+  type.append(element('small', text, 'original-type'))
 }
 
 function showSource(finding) {
   const container = byId('detail-source')
   if (finding.sourceUrl) {
-    const link = element('a', finding.sourceUrl)
-    link.href = finding.sourceUrl
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    container.append(link)
+    const anchor = link(finding.sourceUrl, finding.sourceUrl)
+    anchor.target = '_blank'
+    anchor.rel = 'noopener noreferrer'
+    container.append(anchor)
   } else {
     container.textContent = finding.sourceUrlOriginal
       ? 'Klõpsatav allikalink puudub.'
@@ -181,6 +270,53 @@ function showSource(finding) {
     original.append('Algne viide ', element('code', finding.sourceUrlOriginal))
     original.hidden = false
   }
+}
+
+function showQuality(finding) {
+  const items = finding.flags.map(code => {
+    const item = element('li')
+    item.append(badge(code), ' ', flags[code][1])
+    return item
+  })
+  if (finding.duplicateOf) {
+    const item = element('li')
+    item.append('Sama sisuga põhikirje: ', link(finding.duplicateOf, pageUrl({ id: finding.duplicateOf })))
+    items.push(item)
+  }
+  if (finding.duplicates.length) {
+    const item = element('li')
+    item.append(finding.duplicates.length === 1 ? 'Sama sisuga kirje: ' : 'Sama sisuga kirjed: ')
+    joined(item, finding.duplicates.map(id => link(id, pageUrl({ id }))))
+    items.push(item)
+  }
+  const siblings = finding.sameOriginalId.filter(id => id !== finding.id)
+  if (siblings.length) {
+    const item = element('li')
+    item.append('Sama algse ID-ga kirje: ')
+    joined(item, siblings.map(id => link(id, pageUrl({ id }))))
+    items.push(item)
+  }
+  if (items.length === 0) return
+  byId('quality').replaceChildren(...items)
+  byId('quality-section').hidden = false
+}
+
+function showRelated(finding) {
+  if (finding.related.length === 0) return
+  byId('related-title').textContent = 'Sama olem teistes leidudes (' + number.format(finding.related.length) + ')'
+  byId('related').replaceChildren(...finding.related.map(other => {
+    const row = element('tr')
+    const id = element('td')
+    id.append(link(other.id, pageUrl({ id: other.id })))
+    const type = element('td', labels[other.type])
+    const cases = element('td')
+    caseLinks(cases, other.caseIds)
+    const time = element('td')
+    time.append(timeElement(other.observedAt, listTime))
+    row.append(id, type, cases, time)
+    return row
+  }))
+  byId('related-section').hidden = false
 }
 
 async function showDetail(id) {
@@ -195,15 +331,13 @@ async function showDetail(id) {
     byId('detail-id').textContent = finding.id === finding.originalId
       ? finding.id
       : finding.id + ' · Algne ID ' + finding.originalId
-    const type = byId('detail-type')
-    type.append(element('span', labels[finding.type], 'type-label'))
-    if (finding.typeOriginal && finding.typeOriginal !== finding.type) {
-      type.append(element('small', 'Algne tüüp ' + finding.typeOriginal, 'original-type'))
-    }
-    byId('detail-cases').textContent = finding.caseIds.join(', ') || 'Määramata'
+    showType(finding)
+    caseLinks(byId('detail-cases'), finding.caseIds)
     byId('detail-time').replaceChildren(timeElement(finding.observedAt, detailTime))
     byId('detail-notes').textContent = finding.notes || 'Märkmed puuduvad.'
     showSource(finding)
+    showQuality(finding)
+    showRelated(finding)
     status.hidden = true
     byId('detail').hidden = false
   } catch (error) {

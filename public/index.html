@@ -18,10 +18,14 @@
     <section id="browse" aria-labelledby="browse-title">
       <h1 id="browse-title">Uurimisleiud</h1>
       <form id="search-form" class="search-form" action="/" method="get" role="search">
-        <div class="field">
-          <label for="q">Otsi olemist või märkmetest</label>
+        <div class="field field-query">
+          <label for="q">Otsi olemist, märkmetest või ID järgi</label>
           <input id="q" name="q" type="search" maxlength="240" autocomplete="off"
-            placeholder="Nt Öökull, phishing kit või IP-aadress">
+            placeholder="Nt Öökull, phishing, õngitsus, 192.0.2 või F-10401"
+            aria-describedby="query-help">
+          <p id="query-help" class="field-help">
+            Otsing leiab eesti- ja ingliskeelsed vasted ning sõnavormid. Täpse fraasi jaoks kasuta jutumärke.
+          </p>
         </div>
         <div class="field">
           <label for="type">Tüüp</label>
@@ -34,6 +38,18 @@
           <select id="caseId" name="caseId">
             <option value="">Kõik juhtumid</option>
           </select>
+        </div>
+        <div class="field">
+          <label for="observedFrom">Vaadeldud alates</label>
+          <input id="observedFrom" name="observedFrom" type="date">
+        </div>
+        <div class="field">
+          <label for="observedTo">Vaadeldud kuni</label>
+          <input id="observedTo" name="observedTo" type="date">
+        </div>
+        <div class="field field-check">
+          <input id="includeDuplicates" name="includeDuplicates" type="checkbox" value="true">
+          <label for="includeDuplicates">Näita duplikaate</label>
         </div>
         <button type="submit">Otsi</button>
       </form>
@@ -49,7 +65,7 @@
             <th scope="col" role="columnheader">Olem ja märkmed</th>
             <th scope="col" role="columnheader">Tüüp</th>
             <th scope="col" role="columnheader">Juhtum</th>
-            <th scope="col" role="columnheader">Vaatlusaeg</th>
+            <th scope="col" role="columnheader">Vaatlusaeg (Eesti aeg)</th>
           </tr>
         </thead>
         <tbody id="results" role="rowgroup"></tbody>
@@ -92,6 +108,26 @@
           <h2>Allikas</h2>
           <p id="detail-source"></p>
           <p id="source-original" class="muted" hidden></p>
+        </div>
+
+        <div id="quality-section" class="detail-section" hidden>
+          <h2>Andmete kvaliteet</h2>
+          <ul id="quality" class="quality-list"></ul>
+        </div>
+
+        <div id="related-section" class="detail-section" hidden>
+          <h2 id="related-title">Sama olem teistes leidudes</h2>
+          <table class="related" aria-labelledby="related-title">
+            <thead>
+              <tr>
+                <th scope="col">Leid</th>
+                <th scope="col">Tüüp</th>
+                <th scope="col">Juhtum</th>
+                <th scope="col">Vaatlusaeg</th>
+              </tr>
+            </thead>
+            <tbody id="related"></tbody>
+          </table>
         </div>
       </article>
     </section>
