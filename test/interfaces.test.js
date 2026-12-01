@@ -68,7 +68,7 @@ test('HTTP provides search, metadata and detail with a colliding id', async () =
 
   const metadata = await fetch(base + '/api/metadata').then(response => response.json())
   assert.equal(metadata.total, 2)
-  assert.deepEqual(metadata.cases, [{ id: 'C-1', count: 2 }, { id: 'C-2', count: 1 }])
+  assert.deepEqual(metadata.cases, [{ id: 'C-1', count: 2, rows: 2 }, { id: 'C-2', count: 1, rows: 1 }])
 
   for (const query of ['limit=0', 'limit=101', 'offset=1e2', 'type=bad', 'q=first&q=second']) {
     assert.equal((await fetch(base + '/api/findings?' + query)).status, 400, query)

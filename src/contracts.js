@@ -9,6 +9,8 @@ export const searchInput = z.strictObject({
     .describe('Search in entities and notes, in Estonian or English.'),
   type: z.enum(FINDING_TYPES).optional(),
   caseId: z.string().trim().min(1).max(100).optional(),
+  includeDuplicates: z.boolean().optional()
+    .describe('Include findings whose content repeats an earlier finding. Defaults to false.'),
   limit: z.int().min(1).max(100).optional().describe('Page size, defaults to 25.'),
   offset: z.int().min(0).optional().describe('Number of matching findings to skip.'),
 })

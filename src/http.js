@@ -9,7 +9,8 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']],
 ])
-const searchParams = new Set(['q', 'type', 'caseId', 'limit', 'offset'])
+const searchParams = new Set(['q', 'type', 'caseId', 'includeDuplicates', 'limit', 'offset'])
+const booleans = new Map([['true', true], ['1', true], ['false', false], ['0', false]])
 const validateHost = localhostHostValidation()
 const validateOrigin = localhostOriginValidation()
 
@@ -30,7 +31,9 @@ function searchFindings(response, params, store) {
     }
     const field = key === 'q' ? 'query' : key
     const numeric = key === 'limit' || key === 'offset'
-    input[field] = numeric && /^\d+$/u.test(value) ? Number(value) : value
+    if (numeric && /^\d+$/u.test(value)) input[field] = Number(value)
+    else if (key === 'includeDuplicates' && booleans.has(value)) input[field] = booleans.get(value)
+    else input[field] = value
   }
 
   const parsed = searchInput.safeParse(input)

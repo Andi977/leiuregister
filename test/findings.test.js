@@ -37,7 +37,9 @@ test('normalizes fields and keeps both records sharing an original id', () => {
   assert.equal(duplicate.sourceUrl, null)
   assert.equal(duplicate.sourceUrlOriginal, 'data:text/plain,unverified')
   assert.equal(duplicate.notes, 'Phishing kit. <b>Unverified</b>')
-  assert.equal(store.get('F-3').type, 'other')
+  assert.equal(store.get('F-3').type, 'email')
+  assert.equal(store.get('F-3').typeOriginal, 'url')
+  assert.deepEqual(store.get('F-3').flags, ['TYPE_CORRECTED', 'CASE_MISSING', 'TIMESTAMP_MISSING', 'SOURCE_MISSING', 'NOTES_MISSING'])
   assert.equal(store.get('F-3').observedAt, null)
   assert.equal(store.get('F-3').notes, null)
   assert.equal(store.get('absent'), null)
@@ -65,7 +67,7 @@ test('matches both languages, keeps punctuation and returns original text ranges
 })
 
 test('combines case and type filters before stable pagination', () => {
-  assert.deepEqual(store.listCases(), [{ id: 'C-1', count: 1 }, { id: 'C-2', count: 2 }])
+  assert.deepEqual(store.listCases(), [{ id: 'C-1', count: 1, rows: 1 }, { id: 'C-2', count: 2, rows: 2 }])
   const result = store.search({ caseId: 'c-2', type: 'domain', query: 'kit' })
   assert.equal(result.total, 1)
   assert.equal(result.findings[0].id, 'F-1~2')
