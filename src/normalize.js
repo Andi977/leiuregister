@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 import * as z from 'zod/v4'
-import { FINDING_TYPES } from './contracts.js'
+import { FINDING_TYPES, FLAG_CODES } from './contracts.js'
 
 const isoTimestamp = z.iso.datetime({ offset: true })
 const domainReference = /^[\w-]+(?:\.[\w-]+)+(?::\d{1,5})?(?:[/?#]|$)/u
@@ -25,20 +25,6 @@ const INSTRUCTIONS = new RegExp([
   String.raw`\b(?:reply|respond) only with\b`,
   String.raw`\bcall\s+(?:the\s+)?[a-z_]+\s+(?:tool|and)\b`,
 ].join('|'), 'iu')
-
-export const FLAGS = [
-  'TYPE_CORRECTED',
-  'DUPLICATE',
-  'ID_COLLISION',
-  'CASE_MISSING',
-  'TIMESTAMP_MISSING',
-  'SOURCE_MISSING',
-  'SOURCE_UNSAFE',
-  'SOURCE_REPAIRED',
-  'NOTES_MISSING',
-  'NOTES_MARKUP',
-  'NOTES_INSTRUCTIONS',
-]
 
 function nonEmptyText(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -235,7 +221,7 @@ export function normalizeDocument(document) {
   }
 
   for (const finding of findings) {
-    finding.flags = FLAGS.filter(flag => finding.flags.includes(flag))
+    finding.flags = FLAG_CODES.filter(flag => finding.flags.includes(flag))
   }
   return findings
 }

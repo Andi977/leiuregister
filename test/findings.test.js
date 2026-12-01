@@ -69,7 +69,14 @@ test('matches both languages, keeps punctuation and returns original text ranges
 })
 
 test('combines case and type filters before stable pagination', () => {
-  assert.deepEqual(store.listCases(), [{ id: 'C-1', count: 1, rows: 1 }, { id: 'C-2', count: 2, rows: 2 }])
+  const { cases, unassigned } = store.listCases()
+  assert.deepEqual(cases.map(({ id, count, rows }) => ({ id, count, rows })), [
+    { id: 'C-1', count: 1, rows: 1 }, { id: 'C-2', count: 2, rows: 2 },
+  ])
+  assert.deepEqual(cases[1].types, { alias: 1, domain: 1 })
+  assert.equal(cases[1].firstObservedAt, '2026-09-10T12:00:00.000Z')
+  assert.equal(cases[1].lastObservedAt, '2026-10-24T23:30:00.000Z')
+  assert.equal(unassigned, 2)
   const result = store.search({ caseId: 'c-2', type: 'domain', query: 'kit' })
   assert.equal(result.total, 1)
   assert.equal(result.findings[0].id, 'F-1~2')

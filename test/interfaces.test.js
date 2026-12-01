@@ -105,7 +105,7 @@ test('MCP uses discovery and stateless 2026-07-28 requests', async () => {
     assert.deepEqual(detail.structuredContent, store.get('F-1~2'))
 
     const cases = await client.callTool({ name: 'list_cases' })
-    assert.deepEqual(cases.structuredContent.cases, store.listCases())
+    assert.deepEqual(cases.structuredContent, store.listCases())
 
     const missing = await client.callTool({ name: 'get_finding', arguments: { id: 'missing' } })
     assert.equal(missing.isError, true)

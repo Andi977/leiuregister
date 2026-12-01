@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { DEFAULT_LIMIT, FINDING_TYPES } from './contracts.js'
 import { normalizeDocument } from './normalize.js'
 import { fold, highlights, matchesAny, parseQuery } from './search.js'
+import { boundary } from './time.js'
 
 function compareFindings(first, second) {
   if (first.observedAt !== second.observedAt) {
@@ -10,7 +11,7 @@ function compareFindings(first, second) {
     if (second.observedAt === null) return -1
     return Date.parse(second.observedAt) - Date.parse(first.observedAt)
   }
-  return first.id.localeCompare(second.id, 'en')
+  return first.id.localeCompare(second.id, 'en', { numeric: true })
 }
 
 function countBy(findings, keysOf) {
@@ -21,24 +22,43 @@ function countBy(findings, keysOf) {
   return counts
 }
 
+function entityKey(finding) {
+  return finding.entity.normalize('NFC').toLowerCase()
+}
+
+function summarizeCases(findings, unique) {
+  const rows = countBy(findings, finding => finding.caseIds)
+  return [...rows.keys()].sort().map(id => {
+    const members = unique.filter(finding => finding.caseIds.includes(id))
+    const times = members.map(finding => finding.observedAt).filter(Boolean).sort()
+    return {
+      id,
+      count: members.length,
+      rows: rows.get(id),
+      types: Object.fromEntries(FINDING_TYPES
+        .map(type => [type, members.filter(finding => finding.type === type).length])
+        .filter(([, count]) => count > 0)),
+      firstObservedAt: times.at(0) ?? null,
+      lastObservedAt: times.at(-1) ?? null,
+    }
+  })
+}
+
 export function createFindingsStore(document, { sha256 = null } = {}) {
   const findings = normalizeDocument(document).sort(compareFindings)
   const byId = new Map(findings.map(finding => [finding.id, finding]))
   const unique = findings.filter(finding => !finding.duplicateOf)
+  const byEntity = Map.groupBy(unique, entityKey)
   const indexed = findings.map(finding => ({
     finding,
     entity: fold(finding.entity),
     notes: fold(finding.notes ?? ''),
     ids: [...new Set([finding.id, finding.originalId, ...finding.caseIds].map(fold))],
+    time: finding.observedAt ? Date.parse(finding.observedAt) : null,
   }))
 
-  const caseCounts = countBy(unique, finding => finding.caseIds)
-  const caseRows = countBy(findings, finding => finding.caseIds)
-  const cases = [...caseRows.keys()].sort().map(id => ({
-    id,
-    count: caseCounts.get(id) ?? 0,
-    rows: caseRows.get(id),
-  }))
+  const cases = summarizeCases(findings, unique)
+  const unassigned = unique.filter(finding => finding.caseIds.length === 0).length
   const typeCounts = countBy(unique, finding => [finding.type])
   const types = FINDING_TYPES.filter(id => typeCounts.has(id)).map(id => ({
     id,
@@ -59,18 +79,24 @@ export function createFindingsStore(document, { sha256 = null } = {}) {
   }
 
   function search({
-    query = '', type, caseId, includeDuplicates = false, limit = DEFAULT_LIMIT, offset = 0,
+    query = '', type, caseId, observedFrom, observedTo, includeDuplicates = false,
+    limit = DEFAULT_LIMIT, offset = 0,
   } = {}) {
     const terms = parseQuery(query)
     const phrase = fold(query).replaceAll('"', ' ').trim().replace(/\s+/gu, ' ')
     const patterns = terms.flatMap(term => term.patterns)
     const caseFilter = caseId?.trim().toUpperCase()
+    const from = observedFrom ? boundary(observedFrom, 'start') : null
+    const to = observedTo ? boundary(observedTo, 'end') : null
     const hits = []
     let duplicatesHidden = 0
 
     for (const entry of indexed) {
       if (type && entry.finding.type !== type) continue
       if (caseFilter && !entry.finding.caseIds.includes(caseFilter)) continue
+      if ((from !== null || to !== null) && entry.time === null) continue
+      if (from !== null && entry.time < from) continue
+      if (to !== null && entry.time > to) continue
       if (!terms.every(term => matchTerm(entry, term))) continue
       if (entry.finding.duplicateOf && !includeDuplicates) {
         duplicatesHidden += 1
@@ -95,16 +121,33 @@ export function createFindingsStore(document, { sha256 = null } = {}) {
     }
   }
 
+  /** Returns a finding with the other findings that name the same entity. */
+  function get(id) {
+    const finding = byId.get(id)
+    if (!finding) return null
+    const primary = finding.duplicateOf ?? finding.id
+    const related = (byEntity.get(entityKey(finding)) ?? [])
+      .filter(other => other.id !== primary && other.id !== finding.id)
+      .map(other => ({
+        id: other.id,
+        type: other.type,
+        caseIds: other.caseIds,
+        observedAt: other.observedAt,
+      }))
+    return { ...finding, related }
+  }
+
   return {
     search,
-    get: id => byId.get(id) ?? null,
-    listCases: () => cases,
+    get,
+    listCases: () => ({ cases, unassigned }),
     metadata: () => ({
       total: unique.length,
       rows: findings.length,
       duplicates: findings.length - unique.length,
       types,
-      cases,
+      cases: cases.map(({ id, count, rows }) => ({ id, count, rows })),
+      unassigned,
       dataset: { sha256 },
     }),
   }
@@ -113,6 +156,6 @@ export function createFindingsStore(document, { sha256 = null } = {}) {
 export async function loadFindings(path) {
   const input = await readFile(path)
   const sha256 = createHash('sha256').update(input).digest('hex')
-  const text = input.toString('utf8').replace(/^﻿/u, '')
+  const text = input.toString('utf8').replace(/^\uFEFF/u, '')
   return createFindingsStore(JSON.parse(text), { sha256 })
 }

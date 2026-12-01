@@ -1,18 +1,26 @@
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { localhostHostValidation, localhostOriginValidation } from '@modelcontextprotocol/node'
+import { hostHeaderValidation, originValidation } from '@modelcontextprotocol/node'
 import { findingInput, searchInput } from './contracts.js'
 import { createFindingsMcp } from './mcp.js'
 
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/styles.css', ['styles.css', 'text/css']],
 ])
-const searchParams = new Set(['q', 'type', 'caseId', 'includeDuplicates', 'limit', 'offset'])
+const searchParams = new Map([
+  ['q', 'query'],
+  ['type', 'type'],
+  ['caseId', 'caseId'],
+  ['observedFrom', 'observedFrom'],
+  ['observedTo', 'observedTo'],
+  ['includeDuplicates', 'includeDuplicates'],
+  ['limit', 'limit'],
+  ['offset', 'offset'],
+])
 const booleans = new Map([['true', true], ['1', true], ['false', false], ['0', false]])
-const validateHost = localhostHostValidation()
-const validateOrigin = localhostOriginValidation()
 
 function sendJson(response, status, body) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -23,23 +31,29 @@ function sendError(response, status, code, message, field) {
   sendJson(response, status, { error: { code, message, ...(field ? { field } : {}) } })
 }
 
+function hostname(header) {
+  if (!header) return null
+  return URL.parse('http://' + header)?.hostname.toLowerCase() ?? null
+}
+
 function searchFindings(response, params, store) {
   const input = {}
   for (const [key, value] of params) {
     if (!searchParams.has(key) || params.getAll(key).length > 1) {
       return sendError(response, 400, 'INVALID_QUERY', 'Tundmatu või korduv otsinguparameeter.', key)
     }
-    const field = key === 'q' ? 'query' : key
-    const numeric = key === 'limit' || key === 'offset'
-    if (numeric && /^\d+$/u.test(value)) input[field] = Number(value)
+    if (value === '' && key !== 'q') continue
+    const field = searchParams.get(key)
+    if ((key === 'limit' || key === 'offset') && /^\d+$/u.test(value)) input[field] = Number(value)
     else if (key === 'includeDuplicates' && booleans.has(value)) input[field] = booleans.get(value)
     else input[field] = value
   }
 
   const parsed = searchInput.safeParse(input)
   if (!parsed.success) {
-    const key = parsed.error.issues[0]?.path[0]
-    return sendError(response, 400, 'INVALID_QUERY', 'Vigane otsinguparameeter.', key === 'query' ? 'q' : key)
+    const field = parsed.error.issues[0]?.path[0]
+    const key = [...searchParams].find(([, name]) => name === field)?.[0] ?? field
+    return sendError(response, 400, 'INVALID_QUERY', 'Vigane otsinguparameeter.', key)
   }
   sendJson(response, 200, store.search(parsed.data))
 }
@@ -59,8 +73,17 @@ function getFinding(response, encodedId, store) {
   sendJson(response, 200, finding)
 }
 
-export function createApp(store) {
+/**
+ * Creates the HTTP server. Only local host names are accepted unless more are
+ * listed in allowedHosts. This guards the read-only API and MCP endpoint
+ * against DNS rebinding from a web page in the analyst's browser.
+ */
+export function createApp(store, { allowedHosts = [] } = {}) {
+  const hosts = [...new Set([...LOCAL_HOSTS, ...allowedHosts.map(host => host.toLowerCase())])]
+  const validateMcpHost = hostHeaderValidation(hosts)
+  const validateOrigin = originValidation(hosts)
   const mcp = createFindingsMcp(store)
+
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('X-Content-Type-Options', 'nosniff')
@@ -71,12 +94,17 @@ export function createApp(store) {
     ].join('; '))
 
     try {
-      if (!validateHost(request, response)) return
       const { pathname, searchParams: params } = new URL(request.url, 'http://localhost')
 
       if (pathname === '/mcp') {
-        if (validateOrigin(request, response)) await mcp.handle(request, response)
+        if (validateMcpHost(request, response) && validateOrigin(request, response)) {
+          await mcp.handle(request, response)
+        }
         return
+      }
+      if (!hosts.includes(hostname(request.headers.host))) {
+        return sendError(response, 403, 'HOST_NOT_ALLOWED',
+          'Host ei ole lubatud. Lisa see keskkonnamuutujasse ALLOWED_HOSTS.')
       }
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         response.setHeader('Allow', 'GET, HEAD')

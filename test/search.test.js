@@ -98,8 +98,8 @@ test('parses terms, stems and translations', () => {
 })
 
 test('maps folded matches back to decomposed characters', () => {
-  const text = 'Öökull ja Õun'
+  const text = 'O\u0308ökull ja Õun'
   const patterns = parseQuery('ookull oun').flatMap(term => term.patterns)
   const ranges = highlights(text, fold(text), patterns)
-  assert.deepEqual(ranges.map(range => text.slice(...range)), ['Öökull', 'Õun'])
+  assert.deepEqual(ranges.map(range => text.slice(...range)), ['O\u0308ökull', 'Õun'])
 })
