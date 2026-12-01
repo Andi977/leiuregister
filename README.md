@@ -8,12 +8,27 @@ Leiuregister on kirjutuskaitstud veebirakendus uurimisleidude otsimiseks ja sirv
 
 ## Käivitamine Podmaniga
 
-Vaja on ainult Podmani. macOS-is ja Windowsis käivita enne Podmani masin käsuga `podman machine start` (esimesel korral `podman machine init`).
+Vaja on ainult Podmani ja Giti.
 
-```sh
-podman build --format docker -t localhost/leiuregister:1.0 .
-podman run --rm --name leiuregister -p 127.0.0.1:8080:8080 localhost/leiuregister:1.0
-```
+1. Paigalda Podman, kui `podman --version` annab vea `command not found`:
+   - macOS: `brew install podman` või [Podman Desktop](https://podman-desktop.io/);
+   - Debian ja Ubuntu: `sudo apt install podman`, Fedora: `sudo dnf install podman`;
+   - Windows: [Podman Desktop](https://podman-desktop.io/) või [paigaldusjuhend](https://podman.io/docs/installation).
+2. macOS-is ja Windowsis töötavad konteinerid Podmani virtuaalmasinas. Loo see üks kord ja käivita pärast arvuti taaskäivitust uuesti. Esimesel korral laaditakse alla masina tõmmis.
+
+   ```sh
+   podman machine init
+   podman machine start
+   ```
+
+3. Klooni repositoorium ja käivita käsud **projekti kaustas**, sest `podman build` kasutab praegust kausta (`.`):
+
+   ```sh
+   git clone https://github.com/Andi977/leiuregister.git
+   cd leiuregister
+   podman build --format docker -t localhost/leiuregister:1.0 .
+   podman run --rm --name leiuregister -p 127.0.0.1:8080:8080 localhost/leiuregister:1.0
+   ```
 
 Veebiliides avaneb aadressil [127.0.0.1:8080](http://127.0.0.1:8080) ja MCP-liides on aadressil `http://127.0.0.1:8080/mcp`.
 
@@ -206,9 +221,4 @@ curl -fsS http://127.0.0.1:8080/mcp \
 
 ## AI-tööriistade kasutamine
 
-Ülesanne lubab AI-tööriistu ja kasutasin neid avalikult:
-
-- Esimene versioon (commitid `91f872f`–`e70f9c7`, autor „Codex“) loodi OpenAI Codexiga.
-- Seejärel vaatasin lahenduse Claude Code’iga (Anthropic) üle ning tegime parandused eraldi commitides. Need commitid on minu nime all ja kannavad märget `Co-Authored-By`. Ülevaatus leidis puuduvad duplikaadid, vastuolulised tüübid, ühekeelse otsingu ja hostikontrolli, mis lubas ainult kohalikke hostinimesid ning vastas teistele nimedele ka veebilehtede puhul JSON-RPC veaga.
-- Valmis muudatused vaatas veel kord üle mitme suunaga automaatne ülevaatus (taustaloogika, MCP, kasutajaliides, README täpsus, hindaja vaade). Iga leiu kontrollis eraldi kahtleja, kinnitatud leiud on parandatud commitides „Translate only real words…“ kuni „Correct README facts…“.
-- Andmete tähelepanekud on kontrollitud skriptide ja testiga `test/dataset.test.js`. Sõnastiku ja tüübireeglid on valitud andmestiku põhjal.
+Ülesanne lubab AI-tööriistu ja kasutasin neid abivahendina koodi kirjutamisel, andmete analüüsil ja lahenduse ülevaatusel. Andmete kohta tehtud tähelepanekud on kontrollitud skriptide ja testiga `test/dataset.test.js`.
