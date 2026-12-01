@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="et">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leiuregister</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell">
+      <a class="brand" href="/">Leiuregister</a>
+    </div>
+  </header>
+
+  <main class="shell workspace">
+    <section id="browse" aria-labelledby="browse-title">
+      <h1 id="browse-title">Uurimisleiud</h1>
+      <form id="search-form" class="search-form" action="/" method="get" role="search">
+        <div class="field">
+          <label for="q">Otsi olemist või märkmetest</label>
+          <input id="q" name="q" type="search" maxlength="240" autocomplete="off"
+            placeholder="Nt Öökull, phishing kit või IP-aadress">
+        </div>
+        <div class="field">
+          <label for="type">Tüüp</label>
+          <select id="type" name="type">
+            <option value="">Kõik tüübid</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="caseId">Juhtum</label>
+          <select id="caseId" name="caseId">
+            <option value="">Kõik juhtumid</option>
+          </select>
+        </div>
+        <button type="submit">Otsi</button>
+      </form>
+
+      <div class="results-bar">
+        <p id="results-status" role="status">Laadin leide…</p>
+        <a id="reset" href="/" hidden>Tühjenda otsing ja filtrid</a>
+      </div>
+
+      <table id="results-table" role="table" aria-label="Otsingutulemused" hidden>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">Olem ja märkmed</th>
+            <th scope="col" role="columnheader">Tüüp</th>
+            <th scope="col" role="columnheader">Juhtum</th>
+            <th scope="col" role="columnheader">Vaatlusaeg</th>
+          </tr>
+        </thead>
+        <tbody id="results" role="rowgroup"></tbody>
+      </table>
+      <nav id="pagination" class="pagination" aria-label="Otsingutulemuste lehed" hidden>
+        <a id="previous" hidden>← Eelmine</a>
+        <p id="page-number"></p>
+        <a id="next" hidden>Järgmine →</a>
+      </nav>
+    </section>
+
+    <section id="detail-view" aria-labelledby="detail-title" hidden>
+      <a id="back" class="back" href="/">← Tagasi leidude juurde</a>
+      <p id="detail-status" role="status">Laadin leidu…</p>
+      <article id="detail" class="detail" hidden>
+        <p id="detail-id" class="record-id"></p>
+        <h1 id="detail-title"></h1>
+
+        <dl class="facts">
+          <div>
+            <dt>Tüüp</dt>
+            <dd id="detail-type"></dd>
+          </div>
+          <div>
+            <dt>Juhtumid</dt>
+            <dd id="detail-cases"></dd>
+          </div>
+          <div>
+            <dt>Vaatlusaeg (Eesti aeg)</dt>
+            <dd id="detail-time"></dd>
+          </div>
+        </dl>
+
+        <div class="detail-section">
+          <h2>Märkmed</h2>
+          <p id="detail-notes" class="note-text"></p>
+        </div>
+
+        <div class="detail-section">
+          <h2>Allikas</h2>
+          <p id="detail-source"></p>
+          <p id="source-original" class="muted" hidden></p>
+        </div>
+      </article>
+    </section>
+
+    <noscript><p>Leidude otsimiseks ja avamiseks lülita brauseris JavaScript sisse.</p></noscript>
+  </main>
+</body>
+</html>
