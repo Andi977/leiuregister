@@ -1,0 +1,5 @@
+node_modules/
+data/findings.json
+data/.findings-*
+.env
+.DS_Store
